@@ -853,8 +853,10 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     check(text('Entra ID/01 Entra ID Overview/My notes.md').includes('tenant vs subscription'), 'your own notes are exported');
     const qaExport = text('Entra ID/01 Entra ID Overview/Questions and answers.md');
     check(qaExport.includes('> **Q:**') && !qaExport.includes('3 of 4 correct'), 'questions and answers are exported, without the compaction summaries');
-    const n3Folder = names.filter((n) => n.startsWith('Entra ID/03 '));
-    check(n3Folder.length > 0 && n3Folder.every((n) => !n.endsWith('/Study notes.md')), `a lecture without study notes gets no empty file (${n3Folder.map((n) => n.split('/').pop()).join(', ')})`);
+    // Lecture 03 has no notes, transcript or chat: no empty files or folder, but it's still in the overview.
+    const n2Files = names.filter((n) => n.startsWith('Entra ID/02 ')).map((n) => n.split('/').pop());
+    check(n2Files.includes('Study notes.md') && !n2Files.includes('Transcript.md') && !n2Files.includes('My notes.md'), `sections a lecture doesn’t have aren’t written as empty files (${n2Files.join(', ')})`);
+    check(!names.some((n) => n.startsWith('Entra ID/03 ')) && /\| 03 \| Demo - About the Free Azure Subscription \|.*\| — \|/.test(overview), 'a lecture with nothing to export gets no folder but stays in the overview');
 
     // The same project as one PDF document: a single file, no zip.
     await clickByText(lib, '.project-bar button', 'Export');
