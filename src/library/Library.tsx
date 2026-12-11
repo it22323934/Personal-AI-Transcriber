@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { downloadFile, projectToMarkdown, safeFilename } from '../lib/export';
 import { errorMessage, formatClock, formatDate, formatDuration } from '../lib/format';
 import { callOffscreen } from '../lib/messages';
 import * as store from '../lib/store';
+import type { ExportScope } from '../lib/exportPlan';
 import type { Note, Project, RecordingState } from '../lib/types';
 import { NoteRow, ProjectDot } from '../ui/components/bits';
 import { Empty, NoteView, Skeleton } from '../ui/components/NoteView';
+import { ExportModal } from '../ui/components/ExportModal';
 import { ProjectModal } from '../ui/components/ProjectModal';
 import { SettingsModal } from '../ui/components/SettingsModal';
 import { subscribe } from '../lib/events';
@@ -47,7 +48,11 @@ interface Stats {
   lastAt: number;
 }
 
-type ModalState = null | { kind: 'settings' } | { kind: 'project'; project?: Project };
+type ModalState =
+  | null
+  | { kind: 'settings' }
+  | { kind: 'project'; project?: Project }
+  | { kind: 'export'; scope: ExportScope; title: string };
 
 export function Library() {
   const route = useRoute();
@@ -96,6 +101,7 @@ export function Library() {
         notes={notes?.filter((n) => n.projectId === route.id)}
         liveNoteId={recording?.noteId}
         onEdit={(project) => setModal({ kind: 'project', project })}
+        onExport={(project) => setModal({ kind: 'export', scope: { kind: 'project', projectId: project.id }, title: project.name })}
       />
     );
   } else if (route.name === 'note') {
@@ -110,6 +116,7 @@ export function Library() {
         liveNoteId={recording?.noteId}
         onNewProject={() => setModal({ kind: 'project' })}
         onSettings={() => setModal({ kind: 'settings' })}
+        onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'everything' })}
       />
     );
   }
@@ -177,7 +184,14 @@ export function Library() {
 
       <main className="lib-main">{content}</main>
 
-      {modal?.kind === 'settings' && settings && <SettingsModal initial={settings} onClose={() => setModal(null)} />}
+      {modal?.kind === 'settings' && settings && (
+        <SettingsModal
+          initial={settings}
+          onClose={() => setModal(null)}
+          onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'everything' })}
+        />
+      )}
+      {modal?.kind === 'export' && <ExportModal scope={modal.scope} title={modal.title} onClose={() => setModal(null)} />}
       {modal?.kind === 'project' && (
         <ProjectModal
           project={modal.project}
@@ -225,6 +239,7 @@ function HomeView(props: {
   liveNoteId?: string;
   onNewProject: () => void;
   onSettings: () => void;
+  onExportAll: () => void;
 }) {
   const { projects, notes, stats } = props;
   if (!projects || !notes) return <Skeleton lines={6} />;
@@ -243,6 +258,13 @@ function HomeView(props: {
               visibleProjects.length === 1 ? 'project' : 'projects'
             } · ${formatDuration(total)} recorded`}
       </p>
+      {!firstRun && (
+        <div className="row" style={{ marginTop: 16 }}>
+          <button className="btn btn-sm" onClick={props.onExportAll}>
+            <IconDownload size={13} /> Export all…
+          </button>
+        </div>
+      )}
 
       {firstRun && (
         <div className="steps">
@@ -328,6 +350,7 @@ function ProjectView(props: {
   notes?: Note[];
   liveNoteId?: string;
   onEdit: (p: Project) => void;
+  onExport: (p: Project) => void;
 }) {
   const { project, notes } = props;
   if (!props.loaded || !notes) return <Skeleton lines={6} />;
@@ -337,10 +360,6 @@ function ProjectView(props: {
   const total = notes.reduce((sum, n) => sum + n.durationMs, 0);
   const summarised = notes.filter((n) => n.summary).length;
 
-  function exportProject() {
-    if (!project || !notes) return;
-    downloadFile(`${safeFilename(project.name)} — study notes.md`, projectToMarkdown(project, notes));
-  }
 
   return (
     <div className="page">
@@ -361,8 +380,8 @@ function ProjectView(props: {
           <button className="btn btn-sm" onClick={() => props.onEdit(project)}>
             <IconPencil size={13} /> Edit
           </button>
-          <button className="btn btn-sm" onClick={exportProject} disabled={!notes.length}>
-            <IconDownload size={13} /> Export study notes
+          <button className="btn btn-sm" onClick={() => props.onExport(project)} disabled={!notes.length}>
+            <IconDownload size={13} /> Export…
           </button>
         </div>
       </div>

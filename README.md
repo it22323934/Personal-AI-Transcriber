@@ -90,9 +90,43 @@ If you see *"Chrome needs your OK for this tab first"*, use one of these two. Th
 
 The book icon in the panel opens the full-page library:
 
-- **Projects**: browse each project, edit its context and vocabulary, and **Export study notes** (all summaries in one Markdown file).
-- **Notes**: summary, timestamped transcript and your own notes. You can rename, move to another project, copy or download as Markdown, regenerate the summary, or delete.
+- **Projects**: browse each project, edit its context and vocabulary, and **Export…** it.
+- **Notes**: summary, timestamped transcript and your own notes. You can rename, move to another project, copy as Markdown, **export as PDF or .md**, regenerate the summary, or delete.
 - **Search**: searches titles, summaries, your notes and full transcripts.
+
+### Export as PDF or Markdown
+
+You can export one lecture (**⋯ → Export as PDF or .md…** on the note), a whole project (**Export…** on the project page), or everything (**Export all…** on the library home, or **Settings → Your data → Export notes…**).
+
+In the export dialog you choose:
+
+- **Format:** **PDF** (typeset A4 pages: TORU heading, page numbers, timestamped transcripts) or **Markdown (.md)**.
+- **What to include:** Study notes, My notes, Questions & answers, Transcripts. Sections a lecture doesn't have are skipped, not written as empty files.
+- **How to arrange it:**
+  - **Folder per lecture:** each lecture gets its own folder with separate files.
+  - **File per lecture:** each lecture in one file.
+  - **One document:** every lecture of a project in one file, each starting on a new page. Good for printing or reading straight through.
+
+The dialog previews the exact files it will write. Several files download as one `.zip`; a single file downloads on its own. A "folder per lecture" export of a project looks like this:
+
+```
+Entra ID/
+  00 Overview.md            ← every lecture, with dates, lengths and links to its files
+  01 Entra ID Overview/
+    Study notes.md
+    My notes.md
+    Questions and answers.md
+    Transcript.md
+  02 Demo - Exploring your Entra ID Tenant/
+    …
+```
+
+- **Ordering:** lectures are numbered oldest first, so they follow the course order.
+- **Everything export:** this adds a dated top folder (`TORU export 2026-12-11/`) with one folder per project.
+- **Markdown links:** the overview's links work in VS Code, Obsidian or on GitHub.
+- **Names:** file names are safe on Windows, macOS and Linux.
+- **PDF font:** PDFs use the Roboto font, which covers English, German and other Latin-script languages, plus Greek and Cyrillic. Text in Sinhala, Tamil, Hindi, Chinese and similar scripts can't be shown in PDFs. The dialog warns you; use Markdown for those lectures.
+- **Download size:** PDF support (about 2 MB) loads only the first time you export a PDF.
 
 ### Ask: a conversation about a lecture
 
@@ -102,7 +136,7 @@ Every note has an **Ask** tab, in the side panel and in the library:
 - Answers are based on that lecture's transcript, study notes and your own notes, and cite times like **[4:20]** so you can find the moment in the Transcript tab. If the lecture doesn't cover something, the answer says so before adding general knowledge under "Beyond the lecture".
 - Follow-up questions carry the conversation. **Quiz me** asks one question at a time and gives feedback on your answer.
 - Answers appear as they're written. **Stop** keeps what's there so far; **Try again** retries one that failed.
-- Conversations are saved with the note and included in **Download .md**, **Copy as Markdown** and backups. **Clear chat** deletes one.
+- Conversations are saved with the note and included in exports (PDF or .md), **Copy as Markdown** and backups. **Clear chat** deletes one.
 - You can ask while a lecture is still recording; answers use the transcript so far.
 
 It uses the model set under **Settings → Study notes and questions** (default `gpt-5-mini`).

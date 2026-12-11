@@ -5,6 +5,7 @@ import * as store from '../lib/store';
 import type { Note, Project, RecordingState } from '../lib/types';
 import { NoteRow, LevelBars } from '../ui/components/bits';
 import { Select } from '../ui/components/Select';
+import { ExportModal } from '../ui/components/ExportModal';
 import { Empty, NoteView } from '../ui/components/NoteView';
 import { ProjectModal } from '../ui/components/ProjectModal';
 import { SettingsModal } from '../ui/components/SettingsModal';
@@ -61,7 +62,7 @@ export function SidePanel() {
   const tab = useActiveTab();
   const [projectId, setProjectId] = useState<string>();
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | 'settings' | 'project'>(null);
+  const [modal, setModal] = useState<null | 'settings' | 'project' | 'export'>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
@@ -301,7 +302,10 @@ export function SidePanel() {
         )}
       </main>
 
-      {modal === 'settings' && settings && <SettingsModal initial={settings} onClose={() => setModal(null)} />}
+      {modal === 'settings' && settings && (
+        <SettingsModal initial={settings} onClose={() => setModal(null)} onExportAll={() => setModal('export')} />
+      )}
+      {modal === 'export' && <ExportModal scope={{ kind: 'all' }} title="everything" onClose={() => setModal(null)} />}
       {modal === 'project' && (
         <ProjectModal onClose={() => setModal(null)} onSaved={(p) => chooseProject(p.id)} />
       )}

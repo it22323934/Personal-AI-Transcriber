@@ -1695,3 +1695,64 @@ mark {
 .msg-earlier {
   opacity: 0.55;
 }
+
+/* ------------------------------------------------------------ export */
+
+.export-includes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.export-include {
+  height: 30px;
+  padding: 0 12px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.export-include[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--lime-soft);
+  color: var(--text);
+}
+.export-include[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+.export-include .faint {
+  font-variant-numeric: tabular-nums;
+}
+.export-tree {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+.export-tree-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-2);
+}
+.export-tree-line svg {
+  flex: none;
+  color: var(--text-3);
+}
+.export-tree-line.folder {
+  color: var(--text);
+  font-weight: 500;
+}
+.export-tree-line.folder svg {
+  color: var(--accent);
+}
+.export-tree-more {
+  padding-top: 4px;
+}
+.export-count {
+  font-size: 12.5px;
+  align-self: center;
+}

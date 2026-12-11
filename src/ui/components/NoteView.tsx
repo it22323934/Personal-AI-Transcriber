@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { downloadFile, noteToMarkdown, safeFilename } from '../../lib/export';
+import { noteToMarkdown } from '../../lib/export';
 import { errorMessage, formatClock, formatDate, formatDuration, hostname, timeAgo } from '../../lib/format';
 import { discardAudio, generateSummary, retryPendingChunks } from '../../lib/pipeline';
 import * as store from '../../lib/store';
@@ -11,6 +11,7 @@ import { toast } from '../toast';
 import { LevelBars, Menu, StatusChip } from './bits';
 import { useConfirm } from './Modal';
 import { ChatPanel } from './ChatPanel';
+import { ExportModal } from './ExportModal';
 import { Select } from './Select';
 
 type Tab = 'summary' | 'transcript' | 'notes' | 'ask';
@@ -42,6 +43,7 @@ export function NoteView(props: {
   const [tab, setTab] = useState<Tab>('transcript');
   const [busy, setBusy] = useState<null | 'summary' | 'retry'>(null);
   const { confirm, element: confirmEl } = useConfirm();
+  const [exporting, setExporting] = useState(false);
 
   // Pick a sensible tab when a note opens, and jump to the summary when it arrives.
   const seen = useRef<{ id: string; hadSummary: boolean } | null>(null);
@@ -157,12 +159,12 @@ export function NoteView(props: {
             {(close) => (
               <>
                 <button
-                  onClick={async () => {
+                  onClick={() => {
                     close();
-                    downloadFile(`${safeFilename(note.title)}.md`, await markdown());
+                    setExporting(true);
                   }}
                 >
-                  <IconDownload size={15} /> Download .md
+                  <IconDownload size={15} /> Export as PDF or .md…
                 </button>
                 <button
                   disabled={working || live || !segments?.length}
@@ -274,6 +276,7 @@ export function NoteView(props: {
         <div ref={endRef} />
       </div>
       {confirmEl}
+      {exporting && <ExportModal scope={{ kind: 'note', noteId }} title={`“${note.title}”`} onClose={() => setExporting(false)} />}
     </article>
   );
 }

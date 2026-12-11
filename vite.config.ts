@@ -13,6 +13,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'chrome120',
     modulePreload: { polyfill: false },
+    // pdfmake and its font (~2 MB) are split out and only load when a PDF is exported.
+    chunkSizeWarningLimit: 1500,
     rollupOptions: {
       input: {
         sidepanel: r('./sidepanel.html'),

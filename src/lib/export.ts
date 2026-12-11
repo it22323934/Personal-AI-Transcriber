@@ -30,26 +30,6 @@ export function noteToMarkdown(
   return parts.join('\n\n') + '\n';
 }
 
-/** A study pack: every note's summary and own notes, oldest first. */
-export function projectToMarkdown(project: Project, notes: Note[]): string {
-  const ordered = [...notes].sort((a, b) => a.createdAt - b.createdAt);
-  const parts = [`# ${project.name}`];
-  if (project.description) parts.push(project.description);
-  for (const note of ordered) {
-    const body = [header(note).replace(/^# /, '## ')];
-    // Demote the summary's headings one level so they nest under the note.
-    if (note.summary) body.push(note.summary.trim().replace(/^(#{1,5}) /gm, '#$1 '));
-    if (note.myNotes.trim()) body.push(`### My notes\n\n${note.myNotes.trim()}`);
-    if (!note.summary && !note.myNotes.trim()) body.push('_No summary yet._');
-    parts.push(body.join('\n\n'));
-  }
-  return parts.join('\n\n---\n\n') + '\n';
-}
-
-export function safeFilename(name: string): string {
-  return name.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'toru';
-}
-
 export function downloadFile(filename: string, content: string, type = 'text/markdown'): void {
   const url = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));
   const a = document.createElement('a');

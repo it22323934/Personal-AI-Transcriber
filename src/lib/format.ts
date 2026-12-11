@@ -31,6 +31,19 @@ export function formatDate(ts: number): string {
   return `${day}, ${timeFmt.format(d)}`;
 }
 
+const longDateFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Absolute date for files that outlive "today": "Thu, 10 Dec 2026, 13:01". */
+export function formatDateLong(ts: number): string {
+  return `${longDateFmt.format(ts)}, ${timeFmt.format(ts)}`;
+}
+
+/** "2026-12-11" in local time, for file names. */
+export function isoDay(ts = Date.now()): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function timeAgo(ts: number): string {
   const sec = Math.round((Date.now() - ts) / 1000);
   if (sec < 45) return 'just now';

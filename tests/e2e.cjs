@@ -791,6 +791,122 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     await setDraftText('');
     await patchSettings({ summaryModel: 'gpt-5-mini' });
 
+    // ---------------------------------------------------- export (PDF / .md)
+    const { unzipSync, strFromU8 } = require('fflate');
+    const downloadsDir = path.join(OUT, 'downloads');
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    const browserSession = await browser.target().createCDPSession();
+    await browserSession.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadsDir, eventsEnabled: true });
+    const waitForDownload = async (before) => {
+      for (let i = 0; i < 240; i++) {
+        const fresh = fs.readdirSync(downloadsDir).filter((f) => !f.endsWith('.crdownload') && !before.includes(f));
+        if (fresh.length) {
+          await sleep(300);
+          return path.join(downloadsDir, fresh[0]);
+        }
+        await sleep(250);
+      }
+      throw new Error('the export download never arrived');
+    };
+    const clickByText = (page, selector, text) =>
+      page.evaluate((selector, text) => {
+        const el = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(text));
+        if (!el) throw new Error(`no ${selector} starting with “${text}”`);
+        el.click();
+      }, selector, text);
+    /** Picks format/layout in the open export dialog, exports, and returns the downloaded file. */
+    const exportWith = async (page, format, layout) => {
+      await clickByText(page, '.modal [role=radio]', format);
+      await clickByText(page, '.modal [role=radio]', layout);
+      await sleep(300);
+      const before = fs.readdirSync(downloadsDir);
+      await clickByText(page, '.modal-foot button', 'Export');
+      const file = await waitForDownload(before);
+      await page.waitForFunction(() => !document.querySelector('.modal'), { timeout: 30000 });
+      return file;
+    };
+    const zipEntries = (file) => unzipSync(new Uint8Array(fs.readFileSync(file)));
+
+    // A project as Markdown, a folder per lecture.
+    await lib.goto(`chrome-extension://${extId}/library.html#/project/p-entra`, { waitUntil: 'networkidle0' });
+    await lib.bringToFront();
+    await sleep(400);
+    await clickByText(lib, '.project-bar button', 'Export');
+    await lib.waitForSelector('.modal .export-tree');
+    await clickByText(lib, '.modal [role=radio]', 'Markdown');
+    await clickByText(lib, '.modal [role=radio]', 'Folder per lecture');
+    await lib.waitForFunction(() => document.querySelectorAll('.export-tree-line').length > 3);
+    const preview = await lib.evaluate(() => [...document.querySelectorAll('.export-tree-line')].slice(0, 4).map((l) => l.textContent.trim()));
+    check(preview[0] === 'Entra ID' && preview[1] === '00 Overview.md' && preview[2] === '01 Entra ID Overview' && preview[3] === 'Study notes.md', `the dialog previews the folders it will write (${preview.join(' / ')})`);
+    await shot(lib, '24-export-dialog');
+    let file = await exportWith(lib, 'Markdown', 'Folder per lecture');
+    check(file.endsWith('.zip') && path.basename(file).startsWith('TORU — Entra ID — '), `a project exports as one .zip (${path.basename(file)})`);
+    let entries = zipEntries(file);
+    const names = Object.keys(entries);
+    const text = (name) => (entries[name] ? strFromU8(entries[name]) : '');
+    check(names.every((n) => n.startsWith('Entra ID/')), 'everything sits in a folder named after the project');
+    check(names.every((n) => !/[:*?"<>|\\]/.test(n)), 'file and folder names are safe on Windows');
+    const overview = text('Entra ID/00 Overview.md');
+    check(overview.includes('| # | Lecture | Date | Length | Files |') && overview.includes('](01%20Entra%20ID%20Overview/Study%20notes.md)'), 'the overview lists every lecture with links to its files');
+    check(text('Entra ID/01 Entra ID Overview/Study notes.md').startsWith('# Entra ID Overview') && text('Entra ID/01 Entra ID Overview/Study notes.md').includes('## TL;DR'), 'study notes keep their headings');
+    check(text('Entra ID/01 Entra ID Overview/Transcript.md').includes('**[0:21]** Every organisation'), 'transcripts keep their timestamps');
+    check(text('Entra ID/01 Entra ID Overview/My notes.md').includes('tenant vs subscription'), 'your own notes are exported');
+    const qaExport = text('Entra ID/01 Entra ID Overview/Questions and answers.md');
+    check(qaExport.includes('> **Q:**') && !qaExport.includes('3 of 4 correct'), 'questions and answers are exported, without the compaction summaries');
+    const n3Folder = names.filter((n) => n.startsWith('Entra ID/03 '));
+    check(n3Folder.length > 0 && n3Folder.every((n) => !n.endsWith('/Study notes.md')), `a lecture without study notes gets no empty file (${n3Folder.map((n) => n.split('/').pop()).join(', ')})`);
+
+    // The same project as one PDF document: a single file, no zip.
+    await clickByText(lib, '.project-bar button', 'Export');
+    await lib.waitForSelector('.modal .export-tree');
+    file = await exportWith(lib, 'PDF', 'One document');
+    const singlePdf = fs.readFileSync(file);
+    check(path.basename(file) === 'Entra ID.pdf' && singlePdf.subarray(0, 5).toString() === '%PDF-' && singlePdf.length > 20000, `“one document” downloads a single PDF (${path.basename(file)}, ${Math.round(singlePdf.length / 1024)} KB)`);
+    fs.copyFileSync(file, path.join(OUT, '25-export-project.pdf'));
+
+    // A single lecture from its menu: a folder of PDFs in a zip.
+    await lib.goto(`chrome-extension://${extId}/library.html#/note/n1`, { waitUntil: 'networkidle0' });
+    await lib.waitForFunction(() => document.querySelector('.note-title-input')?.value === 'Entra ID Overview');
+    await lib.click('button[aria-label="More actions"]');
+    await sleep(200);
+    await clickByText(lib, '.menu button', 'Export as PDF');
+    await lib.waitForSelector('.modal .export-tree');
+    const layoutsForNote = await lib.evaluate(() => [...document.querySelectorAll('.modal [role=radio]')].map((b) => b.textContent.trim()));
+    check(!layoutsForNote.includes('One document'), 'a single lecture doesn’t offer “one document”');
+    file = await exportWith(lib, 'PDF', 'Folder per lecture');
+    entries = zipEntries(file);
+    const notePdfs = Object.keys(entries);
+    check(notePdfs.includes('Entra ID Overview/Study notes.pdf') && notePdfs.includes('Entra ID Overview/Transcript.pdf') && notePdfs.every((n) => strFromU8(entries[n].subarray(0, 5)) === '%PDF-'), `a lecture exports as a folder of PDFs (${notePdfs.map((n) => n.split('/').pop()).join(', ')})`);
+    fs.writeFileSync(path.join(OUT, '26-export-study-notes.pdf'), entries['Entra ID Overview/Study notes.pdf']);
+    fs.writeFileSync(path.join(OUT, '27-export-transcript.pdf'), entries['Entra ID Overview/Transcript.pdf']);
+
+    // Everything, a file per lecture; a Sinhala transcript warns for PDF.
+    await panel.evaluate(() => new Promise((res) => {
+      const r = indexedDB.open('toru');
+      r.onsuccess = () => {
+        const tx = r.result.transaction(['notes', 'segments'], 'readwrite');
+        tx.objectStore('notes').put({ id: 'si1', projectId: 'inbox', title: 'සිංහල පාඩම', sourceUrl: '', createdAt: Date.now(), updatedAt: Date.now(), durationMs: 60000, status: 'done', myNotes: '' });
+        tx.objectStore('segments').put({ noteId: 'si1', index: 0, startMs: 0, endMs: 20000, text: 'ආයුබෝවන්, මෙය පරීක්ෂණයකි.' });
+        tx.oncomplete = res;
+      };
+    }));
+    await announce({ type: 'notes' });
+    await lib.goto(`chrome-extension://${extId}/library.html`, { waitUntil: 'networkidle0' });
+    await sleep(500);
+    await clickByText(lib, '.page button', 'Export all');
+    await lib.waitForSelector('.modal .export-tree');
+    await clickByText(lib, '.modal [role=radio]', 'PDF');
+    await sleep(300);
+    const scriptWarning = await lib.$eval('.modal .callout-warn', (e) => e.textContent).catch(() => '');
+    check(scriptWarning.includes('Sinhala') && scriptWarning.includes('Markdown keeps every script'), 'PDF export warns when text is in a script the PDF font can’t show');
+    file = await exportWith(lib, 'Markdown', 'File per lecture');
+    entries = zipEntries(file);
+    const allNames = Object.keys(entries);
+    const rootName = allNames[0].split('/')[0];
+    check(/^TORU export \d{4}-\d{2}-\d{2}$/.test(rootName) && allNames.every((n) => n.startsWith(`${rootName}/`)), `everything exports into one dated folder (${rootName})`);
+    check(allNames.includes(`${rootName}/Entra ID/00 Overview.md`) && allNames.includes(`${rootName}/Azure Networking/01 Virtual Networks and Subnets.md`), 'with a folder per project and a file per lecture');
+    check(strFromU8(entries[`${rootName}/Inbox/01 සිංහල පාඩම.md`] ?? new Uint8Array()).includes('ආයුබෝවන්'), 'Markdown keeps Sinhala text and names intact');
+
     // ------------------------------------------------------ light / dark
     const bgOf = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await lib.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);

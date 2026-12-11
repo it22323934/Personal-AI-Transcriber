@@ -29,7 +29,16 @@ const THEMES: { value: ThemePreference; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-export function SettingsModal({ initial, onClose }: { initial: Settings; onClose: () => void }) {
+export function SettingsModal({
+  initial,
+  onClose,
+  onExportAll,
+}: {
+  initial: Settings;
+  onClose: () => void;
+  /** Opens the export dialog for everything (Settings closes first). */
+  onExportAll?: () => void;
+}) {
   const [draft, setDraft] = useState<Settings>(initial);
   const [showKey, setShowKey] = useState(false);
   const [test, setTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
@@ -376,6 +385,20 @@ export function SettingsModal({ initial, onClose }: { initial: Settings; onClose
                 </div>
               )}
             </div>
+          </div>
+        )}
+        {onExportAll && (
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="field-hint">Your notes and transcripts as PDF or Markdown files, in a folder per project.</span>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                onClose();
+                onExportAll();
+              }}
+            >
+              <IconDownload size={14} /> Export notes…
+            </button>
           </div>
         )}
         <div className="row">
