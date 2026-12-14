@@ -43,7 +43,9 @@ You don't need the Chrome Web Store. An unpacked extension stays installed acros
 2. Under **Settings → Transcription**, choose **Local server**, configure it, press **Test transcription**, then **Save settings**.
    - For local Whisper on Windows, install Docker Desktop and run:
      `docker run --rm --detach --publish 8000:8000 --volume speaches-cache:/home/ubuntu/.cache/huggingface/hub ghcr.io/speaches-ai/speaches:latest-cpu`
-     Then use URL `http://localhost:8000/v1` and model `Systran/faster-whisper-tiny`. The model downloads when the server loads it.
+     Before testing transcription, download the model into Speaches with PowerShell:
+     `Invoke-RestMethod -Method Post -Uri "http://localhost:8000/v1/models/Systran/faster-whisper-tiny"`
+     Then use URL `http://localhost:8000/v1` and model `Systran/faster-whisper-tiny`. You can confirm it is installed with `Invoke-RestMethod -Uri "http://localhost:8000/v1/models"`.
 3. Under **Settings → Study notes and questions**, choose **Local Ollama**. Install Ollama, run `ollama pull qwen3:4b` (about 2.5 GB), then use URL `http://localhost:11434/v1` and model `qwen3:4b`. This keeps transcription, summaries and Ask local, with no OpenAI credits required. No API key is needed when both local services are selected.
 4. Open the **Save to** dropdown, choose **New project…** and create one, e.g. **Entra ID**. Fill in
    - **What is it about?**: "AZ-104 Azure Administrator — identity section" (gives the AI context)
