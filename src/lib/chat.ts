@@ -3,8 +3,7 @@
 // Every request is planned by planAsk(), which the UI also uses for its
 // context meter, so the meter shows exactly what will be sent:
 //   1. instructions + the lecture (tagged, marked as reference material) +
-//      a reminder — identical across follow-ups, so OpenAI's prompt caching
-//      bills it at a discount;
+//      a reminder — identical across follow-ups, allowing provider-side caching;
 //   2. the latest compaction summary, if the conversation was compacted;
 //   3. as many recent messages as fit the history budget.
 // Older messages that no longer fit are counted, so the UI can say so and
@@ -76,7 +75,7 @@ export interface LecturePart {
 }
 
 /**
- * Tokens per character for this conversation: learned from OpenAI's reported
+ * Tokens per character for this conversation: learned from the provider's reported
  * usage, or estimated from the transcript's script before the first answer.
  */
 export function tokensPerChar(messages: ChatMessage[], segments: Segment[] = []): number {
@@ -241,6 +240,7 @@ export async function answer(opts: {
   ]);
   if (!note) throw new Error('This note no longer exists.');
   const project = await store.getProject(note.projectId);
+  const model = settings.aiProvider === 'ollama' ? settings.localAiModel : settings.summaryModel;
 
   let messages = await store.getMessages(noteId);
   if (opts.question) {
@@ -255,7 +255,7 @@ export async function answer(opts: {
     messages = [...messages, question];
   }
 
-  const plan = () => planAsk({ note, project, segments, messages, model: settings.summaryModel });
+  const plan = () => planAsk({ note, project, segments, messages, model });
   let current = plan();
   if (settings.autoCompact && current.droppedMessages > 0 && current.compactable >= 2) {
     opts.onStatus?.('compacting');
@@ -274,7 +274,7 @@ export async function answer(opts: {
   const request = new AbortController();
   const forwardStop = () => request.abort();
   opts.signal.addEventListener('abort', forwardStop);
-  const lecture = buildLecture(note, project, segments, settings.summaryModel, tokensPerChar(messages, segments));
+  const lecture = buildLecture(note, project, segments, model, tokensPerChar(messages, segments));
   const guard = new CopyGuard(lecture.transcript);
   let cutAt = -1;
   let checkedAt = 0;
@@ -286,7 +286,9 @@ export async function answer(opts: {
   try {
     const result = await chatStream({
       apiKey: settings.apiKey,
-      model: settings.summaryModel,
+      provider: settings.aiProvider,
+      endpoint: settings.localAiUrl,
+      model,
       messages: current.turns,
       signal: request.signal,
       onText: (t) => {
@@ -320,7 +322,7 @@ export async function answer(opts: {
     index: nextIndexAfter(messages),
     role: 'assistant' as const,
     createdAt: Date.now(),
-    model: settings.summaryModel,
+    model,
     ...(usage ? { usage, promptChars: current.promptChars } : {}),
   };
   if (cutAt >= 0) {
@@ -352,6 +354,7 @@ export async function dropTrailingAnswer(noteId: string): Promise<void> {
 export async function compactConversation(noteId: string, signal?: AbortSignal): Promise<void> {
   const [note, messages, settings] = await Promise.all([store.getNote(noteId), store.getMessages(noteId), store.getSettings()]);
   if (!note) throw new Error('This note no longer exists.');
+  const model = settings.aiProvider === 'ollama' ? settings.localAiModel : settings.summaryModel;
   const candidates = compactionCandidates(messages);
   if (candidates.length < 2) throw new Error('There’s not enough conversation to compact yet.');
   const ci = lastCompaction(messages);
@@ -366,7 +369,9 @@ export async function compactConversation(noteId: string, signal?: AbortSignal):
 
   const { text } = await chatComplete({
     apiKey: settings.apiKey,
-    model: settings.summaryModel,
+    provider: settings.aiProvider,
+    endpoint: settings.localAiUrl,
+    model,
     messages: [
       { role: 'system', content: COMPACT_INSTRUCTIONS },
       { role: 'user', content: user },
@@ -381,7 +386,7 @@ export async function compactConversation(noteId: string, signal?: AbortSignal):
     kind: 'compaction',
     content: text,
     createdAt: Date.now(),
-    model: settings.summaryModel,
+    model,
     covers: candidates.length + (previous?.covers ?? 0),
   });
 }

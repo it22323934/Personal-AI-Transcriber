@@ -112,7 +112,15 @@ export function Library() {
         projects={projects}
         notes={notes}
         stats={stats}
-        hasKey={!!settings?.apiKey}
+        aiReady={
+          !!settings &&
+          (settings.transcribeProvider === 'local'
+            ? !!settings.localTranscribeUrl
+            : !!settings.apiKey) &&
+          (settings.aiProvider === 'ollama'
+            ? !!settings.localAiUrl && !!settings.localAiModel
+            : !!settings.apiKey)
+        }
         liveNoteId={recording?.noteId}
         onNewProject={() => setModal({ kind: 'project' })}
         onSettings={() => setModal({ kind: 'settings' })}
@@ -235,7 +243,7 @@ function HomeView(props: {
   projects?: Project[];
   notes?: Note[];
   stats: Map<string, Stats>;
-  hasKey: boolean;
+  aiReady: boolean;
   liveNoteId?: string;
   onNewProject: () => void;
   onSettings: () => void;
@@ -268,9 +276,9 @@ function HomeView(props: {
 
       {firstRun && (
         <div className="steps">
-          <Step n={1} title="Add your OpenAI key" done={props.hasKey}>
-            Used for transcription and summaries.{' '}
-            {!props.hasKey && (
+          <Step n={1} title="Configure AI services" done={props.aiReady}>
+            Choose local Whisper and Ollama to avoid OpenAI credits, or add an OpenAI key in Settings.{' '}
+            {!props.aiReady && (
               <button className="link-btn" onClick={props.onSettings}>
                 Open settings
               </button>

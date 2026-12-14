@@ -121,7 +121,7 @@ import type { MiniCommand, MiniMessage, MiniSnapshot } from '../lib/messages';
     </div>
     <div class="transcript" data-el="transcript"></div>
     <div class="sheet-foot">
-      <label class="switch" title="Uses your OpenAI credits. Off = transcript only; you can still write notes later.">
+      <label class="switch" title="Uses the selected AI service. Off = transcript only; you can still write notes later.">
         <input type="checkbox" data-el="summary" />
         <span>AI study notes when I stop</span>
       </label>

@@ -3,7 +3,7 @@
 A Chrome side-panel extension. Play a video in a tab, press **Start recording**, and TORU:
 
 1. captures **only that tab's audio** (you keep hearing it),
-2. transcribes it live with OpenAI (new lines every 15–30 seconds),
+2. transcribes it live with OpenAI or an OpenAI-compatible local server (new lines every 15–30 seconds),
 3. writes AI **study notes** when you stop, if you want them: TL;DR, key concepts, how it works, things worth remembering and self-test questions,
 4. files everything under a **project** (e.g. "Entra ID"), with your own notes alongside.
 
@@ -15,7 +15,7 @@ Afterwards, **Ask** questions about any lecture ("Quiz me", "Explain this simply
 
 TORU follows your system's **light or dark** theme, or the one you pick in Settings.
 
-Everything runs locally in your browser. Nothing is published, and the only server it talks to is `api.openai.com`, using your own key.
+Notes and settings stay in your browser. Choose OpenAI or local models for transcription and for study notes/Ask. Local transcription uses a Whisper-compatible server; local chat uses Ollama.
 
 ---
 
@@ -40,8 +40,12 @@ You don't need the Chrome Web Store. An unpacked extension stays installed acros
 ## First run
 
 1. Click the TORU icon to open the side panel, then the **settings** icon (top right).
-2. Paste your OpenAI API key and press **Test**, then **Save settings**.
-3. Open the **Save to** dropdown, choose **New project…** and create one, e.g. **Entra ID**. Fill in
+2. Under **Settings → Transcription**, choose **Local server**, configure it, press **Test transcription**, then **Save settings**.
+   - For local Whisper on Windows, install Docker Desktop and run:
+     `docker run --rm --detach --publish 8000:8000 --volume speaches-cache:/home/ubuntu/.cache/huggingface/hub ghcr.io/speaches-ai/speaches:latest-cpu`
+     Then use URL `http://localhost:8000/v1` and model `Systran/faster-whisper-tiny`. The model downloads when the server loads it.
+3. Under **Settings → Study notes and questions**, choose **Local Ollama**. Install Ollama, run `ollama pull qwen3:4b` (about 2.5 GB), then use URL `http://localhost:11434/v1` and model `qwen3:4b`. This keeps transcription, summaries and Ask local, with no OpenAI credits required. No API key is needed when both local services are selected.
+4. Open the **Save to** dropdown, choose **New project…** and create one, e.g. **Entra ID**. Fill in
    - **What is it about?**: "AZ-104 Azure Administrator — identity section" (gives the AI context)
    - **Vocabulary**: "Entra ID, tenant, RBAC, Conditional Access, PIM, B2B" (helps the transcriber spell jargon)
 
@@ -54,7 +58,7 @@ You don't need the Chrome Web Store. An unpacked extension stays installed acros
 
 ### AI study notes: on or off
 
-Each summary is a request to OpenAI on your account, so it's your choice:
+Each summary uses the AI service selected in **Settings → Study notes and questions**. OpenAI uses your account credits; Ollama runs locally.
 
 - The **AI study notes when I stop** switch on the recorder sets the default. TORU remembers it, and it's also in Settings.
 - **While recording**, the same switch (in the side panel or the mini player) changes it for the current lecture only. When TORU moves on to the next lecture, the new note keeps your choice.
@@ -145,7 +149,7 @@ It uses the model set under **Settings → Study notes and questions** (default 
 
 Each question sends the lecture plus the conversation so far.
 
-**The meter.** The Ask footer shows **≈ tokens per question** and what share of the model's limit that is. Before sending, it's an estimate based on character count, using the ratio learned from OpenAI's last reported usage, which varies by language. After each answer it also shows OpenAI's exact figures, including how many tokens were **cached** (cheaper). Hover over it for a breakdown: lecture, conversation, the model's limit, last answer. The bar turns amber at 70% of the model's limit and red at 90%.
+**The meter.** The Ask footer shows **≈ tokens per question** and what share of the model's limit that is. Before sending, it's an estimate based on character count, using the ratio learned from the model provider's reported usage, which varies by language. When available, it also shows the last request's token counts. Hover over it for a breakdown: lecture, conversation, the model's limit, last answer. The bar turns amber at 70% of the model's limit and red at 90%.
 
 **What gets sent per question:**
 - The transcript may use up to half of the model's limit, capped at about 100k tokens (roughly 6 hours of lecture). For longer lectures the middle is left out, and the Ask tab says so.
@@ -169,21 +173,21 @@ Model limits come from a built-in table: gpt-5 family 400k, gpt-4.1 about 1M, gp
 TORU transcribes about 80 languages, and can write the study notes in a different language from the lecture's.
 
 - **Spoken language** (Settings → Transcription, or per project). Auto-detect works for most lectures, but pick the language for anything other than English. TORU then tells the transcriber to expect that language plus English, because lecturers often mix in English terms. It also asks for the language's own script, so a Sinhala lecture comes back as සිංහල, not romanised or translated. Put names and technical terms in the project's **Vocabulary**, spelled the way they should appear.
-- **How well it works.** OpenAI's models are strong for about 57 languages, including English, German, French, Hindi and Tamil. Languages marked **less accurate** in the list, Sinhala among them, are understood too, but expect more mistakes, especially with mixed Sinhala–English speech or poor audio.
-- **Check first.** Settings → **Test** transcribes one second of silence with your model and language, so you know straight away whether OpenAI accepts them.
+- **How well it works.** OpenAI's models are strong for about 57 languages, including English, German, French, Hindi and Tamil. Languages marked **less accurate** in the list, Sinhala among them, are understood too, but expect more mistakes, especially with mixed Sinhala–English speech or poor audio. Local model language support and quality depend on the model you run.
+- **Check first.** Settings → **Test transcription** sends one second of silence to the selected service, so you can check that the server/model is reachable.
 - **Write study notes in** (Settings → Study notes and questions, or per project). Choose **The language of the lecture** or any other language, for example English notes from a Sinhala or German lecture. The default is English, as before.
 - **Ask** answers in the language you write your question in.
 - **Display and search.** Sinhala, Tamil, Hindi and other scripts display with Windows' Nirmala UI font (or Noto fonts elsewhere), and search works in any script.
 
-## Costs (your OpenAI account)
+## Costs
 
-| Part | Default model | Roughly |
+| Part | OpenAI model | Roughly |
 |---|---|---|
 | Transcription | `gpt-transcribe` | per minute of speech; check OpenAI's pricing page for the current rate |
 | Study notes (optional) | `gpt-5-mini` | well under 1¢ per lecture, and nothing when AI notes are off |
 | Ask (per question) | `gpt-5-mini` | well under 1¢ for an 11-minute lecture; each question re-sends the lecture as context, which OpenAI's automatic prompt caching discounts on follow-ups. The Ask footer shows the real token counts |
 
-These are the prices I last saw; check OpenAI's pricing page. Silent stretches aren't sent, so they cost nothing.
+These are the prices I last saw; check OpenAI's pricing page. Select local Whisper and Ollama to avoid OpenAI charges for transcription, study notes and Ask. Silent stretches aren't sent, so they cost nothing.
 
 **Transcription model.** TORU uses `gpt-transcribe`, OpenAI's current transcription model, and nothing older. If your settings were saved by an earlier version with `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` or `whisper-1` (which OpenAI shuts down on 26 February 2027), TORU uses `gpt-transcribe` instead, with no action needed.
 
@@ -239,18 +243,22 @@ side panel / library (React)
         │  STOP / PAUSE ───────►  offscreen document (recorder)
         │                         • plays the tab audio back so you still hear it
         │                         • AudioWorklet → 16 kHz mono WAV chunks, cut at pauses (15–30 s)
-        │                         • queue → OpenAI transcription → segments
-        │                         • on stop: OpenAI chat → study notes (if switched on)
+        │                         • queue → selected transcription service → segments
+        │                         • on stop: selected AI service → study notes (if switched on)
         │                         • pushes live state to the mini player over a port
         ▼
    IndexedDB  ◄── shared by every context; changes broadcast over a BroadcastChannel
 ```
 
-The **Ask** tab talks to OpenAI directly from the page you're on (streamed chat completions, with a non-streaming fallback). Conversations are stored in the `messages` store (IndexedDB v2), keyed by note and turn number.
+The **Ask** tab talks to the selected AI provider (streamed chat completions, with a non-streaming fallback). Choose OpenAI or local Ollama in Settings. Conversations are stored in the `messages` store (IndexedDB v2), keyed by note and turn number.
 
 ### Transcription requests
 
-Each 15–30 s chunk is sent to `/v1/audio/transcriptions`. It always goes to `gpt-transcribe`, with `languages[]` (the chosen language, plus English when it's another language), `keywords[]` (the project's vocabulary) and a short `prompt` (the script to use and the last ~200 characters said). Older model names in saved settings are replaced with `gpt-transcribe` (`src/lib/transcribeModels.ts`). Any sentence of the reply that copies the prompt is dropped (`src/lib/promptCopy.ts`). The language table is `src/lib/languages.ts`.
+Each 15–30 s chunk is sent to the selected service's `/audio/transcriptions` endpoint using the OpenAI-compatible multipart format. For local Whisper with [Speaches](https://speaches.ai/), use API base URL `http://localhost:8000/v1` and model `Systran/faster-whisper-tiny` in **Settings → Transcription**. TORU asks Chrome for access only to that server's origin. For local services, TORU sends `file`, `model`, `response_format`, `language` and `prompt` fields and expects JSON with a `text` property. The selected language, project vocabulary and short context are included in the request.
+
+OpenAI transcription uses `gpt-transcribe`; older model names in saved OpenAI settings are replaced with that model (`src/lib/transcribeModels.ts`). Local model names are sent unchanged. Any sentence copied from the prompt is dropped (`src/lib/promptCopy.ts`). The language table is `src/lib/languages.ts`.
+
+**Local model choices:** The default `Systran/faster-whisper-tiny` is the lightest and fastest option, though accuracy is lower. Try `Systran/faster-whisper-base` for a balance, or `Systran/faster-whisper-small` for better accuracy with more memory. The underlying [whisper.cpp model guide](https://github.com/ggml-org/whisper.cpp) lists approximate memory use of 273 MB (`tiny`), 388 MB (`base`) and 852 MB (`small`). Whisper needs a local transcription server such as Speaches; Ollama's documented audio model is Gemma 4 E2B, not Whisper.
 
 | Path | What's there |
 |---|---|

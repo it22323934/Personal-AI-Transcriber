@@ -2,7 +2,7 @@
   "name": "toru",
   "private": true,
   "version": "0.1.0",
-  "description": "Chrome side-panel extension that records a tab's audio, transcribes it with OpenAI and writes AI study notes, organised into projects.",
+  "description": "Chrome side-panel extension that records a tab's audio, transcribes it locally or with OpenAI, and writes AI study notes.",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",

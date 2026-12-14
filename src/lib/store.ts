@@ -12,6 +12,12 @@ export const PROJECT_COLORS = ['#c9dc4c', '#7cc4e8', '#f0a07c', '#b9a3f0', '#e8c
 
 export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
+  aiProvider: 'openai',
+  localAiUrl: 'http://localhost:11434/v1',
+  localAiModel: 'qwen3:4b',
+  transcribeProvider: 'openai',
+  localTranscribeUrl: 'http://localhost:8000/v1',
+  localTranscribeModel: 'Systran/faster-whisper-tiny',
   transcribeModel: TRANSCRIBE_MODEL,
   summaryModel: 'gpt-5-mini',
   language: '',
@@ -35,9 +41,23 @@ export function uid(): string {
 
 // ---------------------------------------------------------------- settings
 
-/** Settings saved with an older transcription model (gpt-4o-…, whisper-1) use gpt-transcribe. */
+/** Keep legacy transcription settings compatible with the current provider defaults. */
 function withCurrentModel(settings: Settings): Settings {
-  return { ...settings, transcribeModel: transcribeModelFor(settings.transcribeModel) };
+  if (settings.transcribeProvider === 'openai') {
+    return { ...settings, transcribeModel: transcribeModelFor(settings.transcribeModel) };
+  }
+  if (
+    settings.transcribeProvider === 'local' &&
+    settings.localTranscribeUrl === 'http://localhost:11434/v1' &&
+    settings.localTranscribeModel === 'gemma4:e2b'
+  ) {
+    return {
+      ...settings,
+      localTranscribeUrl: DEFAULT_SETTINGS.localTranscribeUrl,
+      localTranscribeModel: DEFAULT_SETTINGS.localTranscribeModel,
+    };
+  }
+  return settings;
 }
 
 export async function getSettings(): Promise<Settings> {

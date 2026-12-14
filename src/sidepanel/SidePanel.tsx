@@ -104,9 +104,14 @@ export function SidePanel() {
   }
 
   async function start() {
-    if (!settings?.apiKey) {
+    if (settings?.transcribeProvider === 'openai' && !settings.apiKey) {
       setModal('settings');
       toast('Add your OpenAI API key to start recording.');
+      return;
+    }
+    if (settings?.transcribeProvider === 'local' && !settings.localTranscribeUrl.trim()) {
+      setModal('settings');
+      toast('Set a local transcription server URL in Settings to start recording.');
       return;
     }
     if (tab?.id === undefined) return;
@@ -192,20 +197,40 @@ export function SidePanel() {
       </div>
 
       <main className="sp-body">
-        {settings && !settings.apiKey && (
-          <div className="callout callout-lime">
-            <div className="callout-body">
-              <span>
-                <strong>Add your OpenAI API key</strong> to start transcribing. It’s stored only in this browser.
-              </span>
-              <div className="callout-actions">
-                <button className="btn btn-sm btn-primary" onClick={() => setModal('settings')}>
-                  Open settings
-                </button>
+        {settings &&
+          ((settings.transcribeProvider === 'openai' && !settings.apiKey) ||
+            (settings.transcribeProvider === 'local' && !settings.localTranscribeUrl.trim()) ||
+            (settings.aiProvider === 'openai' && !settings.apiKey)) && (
+            <div className="callout callout-lime">
+              <div className="callout-body">
+                <span>
+                  {settings.transcribeProvider === 'openai' ? (
+                    <>
+                      <strong>An OpenAI API key is needed to transcribe</strong> with the current provider.
+                    </>
+                  ) : !settings.localTranscribeUrl.trim() ? (
+                    <>
+                      <strong>Set the local transcription server URL</strong> in Settings to start transcribing.
+                    </>
+                  ) : settings.aiProvider === 'openai' && !settings.apiKey ? (
+                    <>
+                      <strong>AI notes and Ask use OpenAI</strong> with the current provider. Choose Local Ollama to avoid
+                      API credits.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Set your local transcription server URL</strong> in Settings to start transcribing.
+                    </>
+                  )}
+                </span>
+                <div className="callout-actions">
+                  <button className="btn btn-sm btn-primary" onClick={() => setModal('settings')}>
+                    Open settings
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
         {recording === null && openNoteId && (
           // Compact recorder while a note is open, so the note gets the room.
@@ -323,7 +348,7 @@ function SummarySwitch(props: { on: boolean; onChange: (on: boolean) => void; wi
         {props.withHint && (
           <span className="field-hint">
             {props.on
-              ? 'Written from your OpenAI credits, usually under 1¢ a lecture.'
+              ? 'Written by the selected AI service. OpenAI may use API credits.'
               : 'Transcript only. You can still write notes for any lecture later.'}
           </span>
         )}

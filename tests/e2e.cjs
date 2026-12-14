@@ -1,6 +1,6 @@
 // Loads dist/ into your installed Chrome (throwaway profile), seeds data, screenshots
-// every view and runs a full recording with a synthetic audio stream and a mocked
-// OpenAI API. usage: npm run test:e2e   (CHROME_PATH overrides the browser path)
+// every view and runs a full recording with a synthetic audio stream and mocked
+// AI endpoints. usage: npm run test:e2e   (CHROME_PATH overrides the browser path)
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const http = require('http');
@@ -519,7 +519,8 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     // OpenAI is mocked inside the library page; each test sets the next reply mode.
     await lib.goto(`chrome-extension://${extId}/library.html#/note/n1`, { waitUntil: 'networkidle0' });
     await lib.evaluate(() => {
-      window.__chat = { requests: [], mode: 'stream' };
+      window.__chat = { requests: [], endpoints: [], mode: 'stream' };
+      window.__localTranscriptions = [];
       const enc = new TextEncoder();
       // Like a real fetch body, the stream errors with AbortError when the request is aborted.
       // With `usage`, a final usage-only chunk is sent, as OpenAI does for stream_options.include_usage.
@@ -543,7 +544,19 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
         });
       const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
       window.fetch = async (url, init) => {
+        url = String(url);
+        if (url.endsWith('/audio/transcriptions')) {
+          const form = init.body;
+          window.__localTranscriptions.push({
+            url,
+            model: form.get('model'),
+            language: form.get('language'),
+            hasAuth: !!init.headers?.Authorization,
+          });
+          return json(200, { text: 'Local transcription test passed.' });
+        }
         const body = JSON.parse(init.body);
+        window.__chat.endpoints.push({ url, hasAuth: !!init.headers?.Authorization });
         window.__chat.requests.push(body);
         const mode = window.__chat.mode;
         if (mode === 'error') return json(401, { error: { message: 'Incorrect API key provided.' } });
@@ -556,6 +569,9 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
         if (mode === 'no-stream') {
           if (body.stream) return json(400, { error: { message: 'Your organization must be verified to stream this model.' } });
           return json(200, { choices: [{ message: { content: 'Answered without streaming: a **tenant** holds identities.' } }] });
+        }
+        if (!body.stream) {
+          return json(200, { choices: [{ message: { content: 'Local AI test passed.' } }] });
         }
         if (mode === 'slow') return new Response(sse(['First part. ', 'Second part. ', 'Third part. ', 'Fourth part.'], 400, init.signal), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
         if (mode === 'copycat') {
@@ -947,6 +963,57 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     await sleep(300);
     const savedTheme = (await readDb('meta', 'settings')).value;
     check(savedTheme.theme === 'light' && savedTheme.summaryModel !== 'gpt-5-nano', 'theme saves straight away; other fields only on Save');
+
+    // Local provider smoke tests use the settings UI and inspect the actual requests.
+    await lib.evaluate(() => [...document.querySelectorAll('.nav-item')].find((b) => b.textContent.includes('Settings')).click());
+    await sleep(350);
+    await lib.evaluate(() => {
+      window.__localTranscriptions = [];
+      window.__localChats = [];
+      const realFetch = window.fetch.bind(window);
+      window.fetch = async (url, init) => {
+        url = String(url);
+        const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/audio/transcriptions')) {
+          const form = init.body;
+          window.__localTranscriptions.push({
+            url,
+            model: form.get('model'),
+            language: form.get('language'),
+            hasAuth: !!init.headers?.Authorization,
+          });
+          return json({ text: 'Local transcription test passed.' });
+        }
+        if (url.endsWith('/chat/completions')) {
+          const body = JSON.parse(init.body);
+          window.__localChats.push({ url, model: body.model, hasAuth: !!init.headers?.Authorization });
+          return json({ choices: [{ message: { content: 'Local AI test passed.' } }] });
+        }
+        return realFetch(url, init);
+      };
+    });
+    await lib.evaluate(() => [...document.querySelectorAll('.modal [role="radio"]')].find((b) => b.textContent === 'Local server').click());
+    await lib.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Test transcription').click());
+    await lib.waitForFunction(() => [...document.querySelectorAll('.modal .callout-lime')].some((e) => e.textContent.includes('Local transcription')), { timeout: 10000 });
+    const localTranscription = await lib.evaluate(() => window.__localTranscriptions.at(-1));
+    check(
+      localTranscription?.url === 'http://localhost:8000/v1/audio/transcriptions' &&
+        localTranscription.model === 'Systran/faster-whisper-tiny' &&
+        !localTranscription.hasAuth,
+      'local Whisper test sends the configured model without an Authorization header',
+    );
+
+    await lib.evaluate(() => [...document.querySelectorAll('.modal [role="radio"]')].find((b) => b.textContent === 'Local Ollama').click());
+    await lib.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Test local AI').click());
+    await lib.waitForFunction(() => [...document.querySelectorAll('.modal .callout-lime')].some((e) => e.textContent.includes('Connected to Ollama')), { timeout: 10000 });
+    const localChat = await lib.evaluate(() => window.__localChats.at(-1));
+    check(
+      localChat.url === 'http://localhost:11434/v1/chat/completions' &&
+        localChat.model === 'qwen3:4b' &&
+        !localChat.hasAuth,
+      'Ollama test uses the local model endpoint without an Authorization header',
+    );
+    await lib.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Cancel').click());
   } catch (e) {
     failures++;
     console.error('ERROR', e);

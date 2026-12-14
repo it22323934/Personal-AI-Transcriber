@@ -130,7 +130,12 @@ function friendlyCaptureError(e: unknown): Error {
 
 async function startRecording(tabId: number, projectId: string | undefined) {
   const settings = await store.getSettings();
-  if (!settings.apiKey) throw new Error('Add your OpenAI API key in Settings first.');
+  if (settings.transcribeProvider === 'openai' && !settings.apiKey) {
+    throw new Error('Add your OpenAI API key in Settings first.');
+  }
+  if (settings.transcribeProvider === 'local' && !settings.localTranscribeUrl.trim()) {
+    throw new Error('Add your local transcription server URL in Settings first.');
+  }
   if (await reconcile()) throw new Error('Already recording. Stop the current recording first.');
 
   const tab = await chrome.tabs.get(tabId);

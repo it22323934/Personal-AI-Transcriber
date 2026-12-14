@@ -60,7 +60,10 @@ export function ChatPanel(props: { note: Note; project?: Project; segments: Segm
   const [showEarlier, setShowEarlier] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const { confirm, element: confirmEl } = useConfirm();
-  const model = settings?.summaryModel ?? 'gpt-5-mini';
+  const model =
+    settings?.aiProvider === 'ollama'
+      ? settings.localAiModel
+      : settings?.summaryModel ?? 'gpt-5-mini';
 
   useStickToBottom(`${messages?.length ?? 0}|${job?.text.length ?? -1}|${job?.status}`);
 
@@ -83,8 +86,8 @@ export function ChatPanel(props: { note: Note; project?: Project; segments: Segm
   const send = (text: string) => {
     const q = text.trim();
     if (!q || busy || !hasTranscript) return;
-    if (!settings?.apiKey) {
-      toast('Add your OpenAI API key in Settings to ask questions.', 'error');
+    if (!settings || (settings.aiProvider === 'openai' && !settings.apiKey)) {
+      toast('Configure an AI provider in Settings to ask questions.', 'error');
       return;
     }
     setDraft('');
@@ -92,8 +95,8 @@ export function ChatPanel(props: { note: Note; project?: Project; segments: Segm
   };
 
   const compact = () => {
-    if (!settings?.apiKey) {
-      toast('Add your OpenAI API key in Settings first.', 'error');
+    if (!settings || (settings.aiProvider === 'openai' && !settings.apiKey)) {
+      toast('Configure an AI provider in Settings first.', 'error');
       return;
     }
     startCompact(note.id, (message) => toast(`Couldn’t compact: ${message}`, 'error'));
@@ -298,7 +301,7 @@ function ContextMeter({ plan, model, messages }: { plan: AskPlan; model: string;
     lastUsage
       ? `Last answer: ${lastUsage.prompt.toLocaleString()} tokens in (${lastUsage.cached.toLocaleString()} cached, billed at a discount), ${lastUsage.completion.toLocaleString()} out.`
       : '',
-    'Uses your OpenAI credits.',
+    'Uses your selected AI service.',
   ]
     .filter(Boolean)
     .join('\n');

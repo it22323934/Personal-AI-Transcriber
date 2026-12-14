@@ -347,7 +347,7 @@ function SummaryPanel(props: {
     return (
       <Empty
         title="No study notes yet"
-        text="Turn the transcript into a summary, key concepts and self-test questions. Uses your OpenAI credits (usually under 1¢)."
+        text="Turn the transcript into a summary, key concepts and self-test questions using the selected AI service."
         action={
           <button className="btn btn-primary" onClick={props.onGenerate}>
             <IconSparkle size={15} /> Write study notes

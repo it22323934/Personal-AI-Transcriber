@@ -73,7 +73,7 @@ export interface ChatMessage {
   trimmed?: boolean;
   /** The request failed; content is empty and this explains why. */
   error?: string;
-  /** Real token usage reported by OpenAI for the request that produced this answer. */
+  /** Token usage reported by the model provider for the request that produced this answer. */
   usage?: TokenUsage;
   /** Characters sent in that request; with usage.prompt it calibrates later estimates. */
   promptChars?: number;
@@ -89,7 +89,7 @@ export interface ChatMessage {
 export interface TokenUsage {
   prompt: number;
   completion: number;
-  /** Prompt tokens served from OpenAI's cache (billed at a discount). */
+  /** Prompt tokens served from the provider's cache, if reported. */
   cached: number;
 }
 
@@ -106,6 +106,12 @@ export interface PendingChunk {
 
 export interface Settings {
   apiKey: string;
+  aiProvider: 'openai' | 'ollama';
+  localAiUrl: string;
+  localAiModel: string;
+  transcribeProvider: 'openai' | 'local';
+  localTranscribeUrl: string;
+  localTranscribeModel: string;
   transcribeModel: string;
   summaryModel: string;
   /** ISO-639-1 code, or '' for auto-detect. */

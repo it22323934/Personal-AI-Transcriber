@@ -1,22 +1,30 @@
 import { stripPromptCopy } from './promptCopy';
 import { cleanKeywords, transcribeModelFor } from './transcribeModels';
+import { normalizeLocalEndpoint } from './localEndpoint';
 import type { TokenUsage } from './types';
 
 const API = 'https://api.openai.com/v1';
 
-export class OpenAIError extends Error {
+export class TranscriptionError extends Error {
   /** HTTP status, or 0 for network failures. */
   readonly status: number;
 
   constructor(message: string, status: number) {
     super(message);
-    this.name = 'OpenAIError';
+    this.name = 'TranscriptionError';
     this.status = status;
   }
 
   /** Rate limits, server errors and network failures are worth retrying. */
   get retryable(): boolean {
     return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500;
+  }
+}
+
+export class OpenAIError extends TranscriptionError {
+  constructor(message: string, status: number) {
+    super(message, status);
+    this.name = 'OpenAIError';
   }
 }
 
@@ -50,8 +58,58 @@ async function request(path: string, apiKey: string, init: RequestInit): Promise
   throw new OpenAIError(prefix + detail, res.status);
 }
 
+async function requestLocal(endpoint: string, init: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${normalizeLocalEndpoint(endpoint)}/audio/transcriptions`, init);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new TranscriptionError('Could not reach the local transcription server. Check that it is running and the URL is correct.', 0);
+  }
+  if (res.ok) return res;
+
+  let detail = `${res.status} ${res.statusText}`.trim();
+  try {
+    const body = await res.json();
+    if (body?.error?.message) detail = body.error.message;
+    else if (typeof body?.detail === 'string') detail = body.detail;
+  } catch {
+    // Non-JSON error body; keep the status line.
+  }
+  throw new TranscriptionError(`Local transcription server: ${detail}`, res.status);
+}
+
+async function requestChat(
+  path: string,
+  opts: { apiKey: string; provider?: 'openai' | 'ollama'; endpoint?: string },
+  init: RequestInit,
+): Promise<Response> {
+  if (opts.provider !== 'ollama') return request(path, opts.apiKey, init);
+
+  let res: Response;
+  try {
+    res = await fetch(`${normalizeLocalEndpoint(opts.endpoint ?? '')}${path}`, init);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new OpenAIError('Could not reach the local Ollama server. Check that it is running and the URL is correct.', 0);
+  }
+  if (res.ok) return res;
+
+  let detail = `${res.status} ${res.statusText}`.trim();
+  try {
+    const body = await res.json();
+    if (body?.error?.message) detail = body.error.message;
+    else if (typeof body?.error === 'string') detail = body.error;
+  } catch {
+    // Non-JSON error body; keep the status line.
+  }
+  throw new OpenAIError(`Local Ollama server: ${detail}`, res.status);
+}
+
 export async function transcribe(opts: {
   apiKey: string;
+  provider?: 'openai' | 'local';
+  endpoint?: string;
   model: string;
   audio: Blob;
   /** Sent as the file name; OpenAI ignores it (the test mock uses it to tell the speakers apart). */
@@ -64,15 +122,28 @@ export async function transcribe(opts: {
   prompt?: string;
 }): Promise<string> {
   const languages = (opts.languages ?? []).filter(Boolean);
+  if (opts.provider === 'local' && !opts.model.trim()) {
+    throw new TranscriptionError('Enter the model name supported by your local transcription server.', 400);
+  }
   const form = new FormData();
   form.append('file', opts.audio, opts.name ?? 'audio.wav');
-  form.append('model', transcribeModelFor(opts.model));
+  form.append('model', opts.provider === 'local' ? opts.model.trim() : transcribeModelFor(opts.model));
   form.append('response_format', 'json');
-  for (const code of languages) form.append('languages[]', code);
-  for (const term of cleanKeywords(opts.keywords)) form.append('keywords[]', term);
+  const keywords = cleanKeywords(opts.keywords);
   const prompt = opts.prompt?.trim() ?? '';
-  if (prompt) form.append('prompt', prompt);
-  const res = await request('/audio/transcriptions', opts.apiKey, { method: 'POST', body: form });
+  if (opts.provider === 'local') {
+    if (languages[0]) form.append('language', languages[0]);
+    const localPrompt = [prompt, keywords.length ? `Vocabulary: ${keywords.join(', ')}` : ''].filter(Boolean).join('\n');
+    if (localPrompt) form.append('prompt', localPrompt);
+  } else {
+    for (const code of languages) form.append('languages[]', code);
+    for (const term of keywords) form.append('keywords[]', term);
+    if (prompt) form.append('prompt', prompt);
+  }
+  const res =
+    opts.provider === 'local'
+      ? await requestLocal(opts.endpoint ?? '', { method: 'POST', body: form })
+      : await request('/audio/transcriptions', opts.apiKey, { method: 'POST', body: form });
   const body = await res.json();
   // Drop anything the model copied back from the prompt instead of transcribing.
   return stripPromptCopy(String(body?.text ?? '').trim(), prompt);
@@ -85,7 +156,7 @@ export interface ChatTurn {
 
 export interface ChatResult {
   text: string;
-  /** Token usage as reported by OpenAI (missing if the request was cut short). */
+  /** Token usage as reported by the provider (missing if unsupported or cut short). */
   usage?: TokenUsage;
 }
 
@@ -98,11 +169,13 @@ function toUsage(u: unknown): TokenUsage | undefined {
 /** One non-streaming chat request. Only model + messages are sent, so any chat model works. */
 export async function chatComplete(opts: {
   apiKey: string;
+  provider?: 'openai' | 'ollama';
+  endpoint?: string;
   model: string;
   messages: ChatTurn[];
   signal?: AbortSignal;
 }): Promise<ChatResult> {
-  const res = await request('/chat/completions', opts.apiKey, {
+  const res = await requestChat('/chat/completions', opts, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: opts.model, messages: opts.messages }),
@@ -114,9 +187,18 @@ export async function chatComplete(opts: {
   return { text: text.trim(), usage: toUsage(body?.usage) };
 }
 
-export async function chat(opts: { apiKey: string; model: string; system: string; user: string }): Promise<string> {
+export async function chat(opts: {
+  apiKey: string;
+  provider?: 'openai' | 'ollama';
+  endpoint?: string;
+  model: string;
+  system: string;
+  user: string;
+}): Promise<string> {
   const { text } = await chatComplete({
     apiKey: opts.apiKey,
+    provider: opts.provider,
+    endpoint: opts.endpoint,
     model: opts.model,
     messages: [
       { role: 'system', content: opts.system },
@@ -128,12 +210,13 @@ export async function chat(opts: { apiKey: string; model: string; system: string
 
 /**
  * Streams a chat answer, calling onText with the text so far, and asks for the
- * token usage in the final chunk. Some accounts can't stream some models
- * (OpenAI requires organisation verification for streaming certain models);
- * then this quietly falls back to one normal request.
+ * token usage in the final chunk. If the selected server rejects streaming,
+ * this falls back to one normal request.
  */
 export async function chatStream(opts: {
   apiKey: string;
+  provider?: 'openai' | 'ollama';
+  endpoint?: string;
   model: string;
   messages: ChatTurn[];
   signal?: AbortSignal;
@@ -141,7 +224,7 @@ export async function chatStream(opts: {
 }): Promise<ChatResult> {
   let res: Response;
   try {
-    res = await request('/chat/completions', opts.apiKey, {
+    res = await requestChat('/chat/completions', opts, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -160,7 +243,12 @@ export async function chatStream(opts: {
     }
     throw e;
   }
-  if (!res.body) throw new OpenAIError('OpenAI sent an empty response.', 500);
+  if (!res.body) {
+    throw new OpenAIError(
+      opts.provider === 'ollama' ? 'Ollama sent an empty response.' : 'OpenAI sent an empty response.',
+      500,
+    );
+  }
 
   // Server-sent events: lines of "data: {json}", ending with "data: [DONE]".
   // With include_usage, the last chunk before [DONE] has no choices, only usage.

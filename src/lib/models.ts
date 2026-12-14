@@ -2,7 +2,7 @@
 //
 // Limits are what a request may send (context window minus the room the model
 // keeps for its reply). Unknown models get a cautious 128k window. Token counts
-// before sending are estimated from characters; once OpenAI reports real usage
+// before sending are estimated from characters; once a provider reports usage
 // for a conversation, that ratio is used instead (it differs by language).
 
 interface ModelLimits {
@@ -17,6 +17,7 @@ const FAMILIES: [RegExp, Omit<ModelLimits, 'known'>][] = [
   [/^gpt-5/, { window: 400_000, maxOutput: 128_000 }],
   [/^gpt-4\.1/, { window: 1_047_576, maxOutput: 32_768 }],
   [/^gpt-4o/, { window: 128_000, maxOutput: 16_384 }],
+  [/^qwen3(:|$)/, { window: 32_768, maxOutput: 4_096 }],
   [/^o[134](-|$)/, { window: 200_000, maxOutput: 100_000 }],
   [/^gpt-4-turbo/, { window: 128_000, maxOutput: 4_096 }],
   [/^gpt-3\.5/, { window: 16_385, maxOutput: 4_096 }],

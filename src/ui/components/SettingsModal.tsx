@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadFile } from '../../lib/export';
 import { errorMessage, formatBytes } from '../../lib/format';
-import { listModels } from '../../lib/openai';
+import { chatComplete, listModels } from '../../lib/openai';
 import { discardAudio, testTranscription } from '../../lib/pipeline';
 import { DEFAULT_SUMMARY_PROMPT } from '../../lib/prompts';
+import {
+  normalizeLocalEndpoint,
+  requestLocalEndpointPermission,
+  requestLocalEndpointPermissions,
+} from '../../lib/localEndpoint';
 import * as store from '../../lib/store';
 import type { Settings, ThemePreference } from '../../lib/types';
 import { IconCheck, IconDownload, IconEye, IconEyeOff, IconUpload } from '../icons';
@@ -14,7 +19,16 @@ import { transcribeModelFor } from '../../lib/transcribeModels';
 import { Modal, useConfirm } from './Modal';
 import { ComboInput, Select } from './Select';
 
-const TRANSCRIBE_MODELS = [{ value: 'gpt-transcribe', description: 'OpenAI’s current transcription model' }];
+const OPENAI_TRANSCRIBE_MODELS = [{ value: 'gpt-transcribe', description: 'OpenAI’s current transcription model' }];
+const LOCAL_TRANSCRIBE_MODELS = [
+  { value: 'Systran/faster-whisper-tiny', description: 'Smallest and fastest Whisper model' },
+  { value: 'Systran/faster-whisper-base', description: 'Good balance of speed and accuracy' },
+  { value: 'Systran/faster-whisper-small', description: 'Better accuracy, uses more memory' },
+];
+const OLLAMA_CHAT_MODELS = [
+  { value: 'qwen3:4b', description: 'Lightweight multilingual chat model' },
+  { value: 'gemma4:e2b', description: 'Multimodal model; larger download' },
+];
 const SUMMARY_MODELS = [
   { value: 'gpt-5-mini', description: 'Balanced quality and cost (default)' },
   { value: 'gpt-5', description: 'Best answers, slower and pricier' },
@@ -42,6 +56,7 @@ export function SettingsModal({
   const [draft, setDraft] = useState<Settings>(initial);
   const [showKey, setShowKey] = useState(false);
   const [test, setTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
+  const [aiTest, setAiTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const usage = useStorageUsage();
@@ -49,38 +64,90 @@ export function SettingsModal({
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
-  /** Checks the key, then transcribes one second of silence with the chosen model and language. */
-  async function testKey() {
+  /** Checks the selected transcription service with one second of silence. */
+  async function testTranscriptionService() {
     setTest({ state: 'testing' });
-    const key = draft.apiKey.trim();
-    const model = transcribeModelFor(draft.transcribeModel);
+    const model =
+      draft.transcribeProvider === 'openai'
+        ? transcribeModelFor(draft.transcribeModel)
+        : draft.localTranscribeModel.trim();
     const lang = getLanguage(draft.language);
     const inLang = lang ? ` in ${lang.name}` : '';
     try {
-      const models = await listModels(key);
-      const missing = [model, draft.summaryModel].filter((m) => !models.includes(m));
-      try {
-        await testTranscription(key, model, draft.language);
-      } catch (e) {
-        setTest({ state: 'fail', message: `The key works, but OpenAI refused a test transcription with ${model}${inLang}: ${errorMessage(e)}` });
-        return;
+      let missing: string[] = [];
+      if (draft.transcribeProvider === 'local') {
+        await requestLocalEndpointPermission(draft.localTranscribeUrl);
+      } else {
+        if (!draft.apiKey.trim()) throw new Error('Add your OpenAI API key in Settings first.');
+        const models = await listModels(draft.apiKey.trim());
+        missing = [
+          model,
+          ...(draft.aiProvider === 'openai' ? [draft.summaryModel] : []),
+        ].filter((m) => !models.includes(m));
       }
+      await testTranscription(
+        {
+          ...draft,
+          apiKey: draft.apiKey.trim(),
+          transcribeModel: draft.transcribeModel,
+          localTranscribeModel: model,
+          localTranscribeUrl:
+            draft.transcribeProvider === 'local' ? normalizeLocalEndpoint(draft.localTranscribeUrl) : draft.localTranscribeUrl,
+        },
+        draft.language,
+      );
       setTest({
         state: 'ok',
-        message: `${missing.length ? `Key works, but this account can’t see: ${missing.join(', ')}.` : 'Key works. Both models are available.'} Transcription with ${model}${inLang} works.`,
+        message:
+          draft.transcribeProvider === 'local'
+            ? `Local transcription with ${model}${inLang} works.`
+            : `${missing.length ? `Key works, but this account can’t see: ${missing.join(', ')}.` : 'Key works. Both models are available.'} Transcription with ${model}${inLang} works.`,
       });
     } catch (e) {
       setTest({ state: 'fail', message: errorMessage(e) });
     }
   }
 
+  async function testLocalAI() {
+    setAiTest({ state: 'testing' });
+    try {
+      await requestLocalEndpointPermission(draft.localAiUrl);
+      await chatComplete({
+        apiKey: '',
+        provider: 'ollama',
+        endpoint: normalizeLocalEndpoint(draft.localAiUrl),
+        model: draft.localAiModel.trim(),
+        messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+      });
+      setAiTest({ state: 'ok', message: `Connected to Ollama using ${draft.localAiModel.trim()}.` });
+    } catch (e) {
+      setAiTest({ state: 'fail', message: errorMessage(e) });
+    }
+  }
+
   async function save() {
     setSaving(true);
     try {
+      const localEndpoints = [
+        ...(draft.transcribeProvider === 'local' ? [draft.localTranscribeUrl] : []),
+        ...(draft.aiProvider === 'ollama' ? [draft.localAiUrl] : []),
+      ];
+      await requestLocalEndpointPermissions(localEndpoints);
+      if (draft.aiProvider === 'ollama' && !draft.localAiModel.trim()) {
+        throw new Error('Enter the Ollama model name to use for summaries and Ask.');
+      }
       await store.saveSettings({
         ...draft,
         apiKey: draft.apiKey.trim(),
+        localTranscribeUrl:
+          draft.transcribeProvider === 'local'
+            ? normalizeLocalEndpoint(draft.localTranscribeUrl)
+            : draft.localTranscribeUrl.trim(),
         transcribeModel: transcribeModelFor(draft.transcribeModel),
+        localTranscribeModel: draft.localTranscribeModel.trim(),
+        localAiUrl:
+          draft.aiProvider === 'ollama' ? normalizeLocalEndpoint(draft.localAiUrl) : draft.localAiUrl.trim(),
+        localAiModel: draft.localAiModel.trim(),
         summaryModel: draft.summaryModel.trim() || store.DEFAULT_SETTINGS.summaryModel,
       });
       toast('Settings saved');
@@ -197,38 +264,84 @@ export function SettingsModal({
                 {showKey ? <IconEyeOff /> : <IconEye />}
               </button>
             </div>
-            <button className="btn" onClick={testKey} disabled={!draft.apiKey.trim() || test.state === 'testing'}>
-              {test.state === 'testing' ? 'Testing…' : 'Test'}
-            </button>
           </div>
-          {test.message && (
-            <div className={`callout ${test.state === 'ok' ? 'callout-lime' : 'callout-error'}`}>
-              {test.state === 'ok' && <IconCheck />}
-              <div className="callout-body">{test.message}</div>
-            </div>
-          )}
           <div className="field-hint">
             Create one at{' '}
             <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">
               platform.openai.com/api-keys
             </a>
-            . It’s only sent to api.openai.com. Test also transcribes one second of silence with your model and
-            language (a fraction of a cent).
+            . It’s sent only to api.openai.com. It’s used for AI study notes and Ask when OpenAI is selected, and for
+            transcription when OpenAI is selected there.
           </div>
         </div>
       </section>
 
       <section className="modal-section">
         <h3>Transcription</h3>
+        <div className="field">
+          <span className="field-label">Transcription service</span>
+          <div className="seg" role="radiogroup" aria-label="Transcription service" style={{ justifySelf: 'start' }}>
+            {([
+              ['openai', 'OpenAI'],
+              ['local', 'Local server'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                role="radio"
+                aria-selected={draft.transcribeProvider === value}
+                aria-checked={draft.transcribeProvider === value}
+                onClick={() => {
+                  set('transcribeProvider', value);
+                  setTest({ state: 'idle' });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="field-hint">
+            {draft.transcribeProvider === 'local'
+              ? 'Uses a local Whisper-compatible transcription server such as Speaches. Audio goes to this server; choose the AI service below separately for summaries and Ask.'
+              : 'Audio chunks are sent to OpenAI using the API key above.'}
+          </div>
+        </div>
+        {draft.transcribeProvider === 'local' && (
+          <div className="field">
+            <label htmlFor="localTranscribeUrl">Local server URL</label>
+            <input
+              id="localTranscribeUrl"
+              className="input mono"
+              type="url"
+              placeholder="http://localhost:8000/v1"
+              value={draft.localTranscribeUrl}
+              onChange={(e) => {
+                set('localTranscribeUrl', e.target.value);
+                setTest({ state: 'idle' });
+              }}
+            />
+            <div className="field-hint">
+              Enter the API base URL (usually ending in <code>/v1</code>). TORU requests{' '}
+              <code>/audio/transcriptions</code> and asks permission to connect only to this server’s origin.
+            </div>
+          </div>
+        )}
         <div className="grid-2">
           <div className="field">
             <label htmlFor="tmodel">Model</label>
             <ComboInput
               id="tmodel"
-              value={draft.transcribeModel}
-              onChange={(v) => set('transcribeModel', v)}
-              suggestions={TRANSCRIBE_MODELS}
+              value={draft.transcribeProvider === 'local' ? draft.localTranscribeModel : draft.transcribeModel}
+              onChange={(v) => {
+                set(draft.transcribeProvider === 'local' ? 'localTranscribeModel' : 'transcribeModel', v);
+                setTest({ state: 'idle' });
+              }}
+              suggestions={draft.transcribeProvider === 'local' ? LOCAL_TRANSCRIBE_MODELS : OPENAI_TRANSCRIBE_MODELS}
             />
+            {draft.transcribeProvider === 'local' && (
+              <div className="field-hint">
+                Use a Whisper model supported by your server. Tiny is the lightest; choose base or small for better accuracy.
+              </div>
+            )}
           </div>
           <div className="field">
             <label htmlFor="lang">Spoken language</label>
@@ -244,6 +357,26 @@ export function SettingsModal({
               listMinWidth={280}
             />
           </div>
+        </div>
+        <div className="field">
+          <button
+            className="btn"
+            onClick={testTranscriptionService}
+            disabled={
+              test.state === 'testing' ||
+              !(draft.transcribeProvider === 'local' ? draft.localTranscribeModel : draft.transcribeModel).trim() ||
+              (draft.transcribeProvider === 'openai' && !draft.apiKey.trim()) ||
+              (draft.transcribeProvider === 'local' && !draft.localTranscribeUrl.trim())
+            }
+          >
+            {test.state === 'testing' ? 'Testing…' : 'Test transcription'}
+          </button>
+          {test.message && (
+            <div className={`callout ${test.state === 'ok' ? 'callout-lime' : 'callout-error'}`}>
+              {test.state === 'ok' && <IconCheck />}
+              <div className="callout-body">{test.message}</div>
+            </div>
+          )}
         </div>
         <div className="field-hint">
           For anything other than English, choose the language: TORU asks for its own script (සිංහල, தமிழ், हिन्दी…)
@@ -294,15 +427,91 @@ export function SettingsModal({
       <section className="modal-section">
         <h3>Study notes and questions</h3>
         <div className="field">
-          <label htmlFor="smodel">Model</label>
-          <ComboInput
-            id="smodel"
-            value={draft.summaryModel}
-            onChange={(v) => set('summaryModel', v)}
-            suggestions={SUMMARY_MODELS}
-          />
-          <div className="field-hint">Used for the study notes and for answering your questions in the Ask tab.</div>
+          <span className="field-label">AI service</span>
+          <div className="seg" role="radiogroup" aria-label="AI service" style={{ justifySelf: 'start' }}>
+            {([
+              ['openai', 'OpenAI'],
+              ['ollama', 'Local Ollama'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                role="radio"
+                aria-selected={draft.aiProvider === value}
+                aria-checked={draft.aiProvider === value}
+                onClick={() => {
+                  set('aiProvider', value);
+                  setAiTest({ state: 'idle' });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="field-hint">
+            {draft.aiProvider === 'ollama'
+              ? 'Study notes, Ask, and conversation compaction run on your local Ollama server without using OpenAI credits.'
+              : 'Study notes, Ask, and conversation compaction use OpenAI and your API credits.'}
+          </div>
         </div>
+        {draft.aiProvider === 'ollama' ? (
+          <>
+            <div className="field">
+              <label htmlFor="localAiUrl">Ollama URL</label>
+              <input
+                id="localAiUrl"
+                className="input mono"
+                type="url"
+                placeholder="http://localhost:11434/v1"
+                value={draft.localAiUrl}
+                onChange={(e) => {
+                  set('localAiUrl', e.target.value);
+                  setAiTest({ state: 'idle' });
+                }}
+              />
+              <div className="field-hint">
+                Use Ollama’s OpenAI-compatible URL. TORU requests access only to this server’s origin.
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="localAiModel">Ollama model</label>
+              <ComboInput
+                id="localAiModel"
+                value={draft.localAiModel}
+                onChange={(v) => {
+                  set('localAiModel', v);
+                  setAiTest({ state: 'idle' });
+                }}
+                suggestions={OLLAMA_CHAT_MODELS}
+              />
+              <div className="field-hint">Any Ollama chat model you have pulled can be entered here.</div>
+            </div>
+            <div className="field">
+              <button
+                className="btn"
+                onClick={testLocalAI}
+                disabled={aiTest.state === 'testing' || !draft.localAiUrl.trim() || !draft.localAiModel.trim()}
+              >
+                {aiTest.state === 'testing' ? 'Testing…' : 'Test local AI'}
+              </button>
+              {aiTest.message && (
+                <div className={`callout ${aiTest.state === 'ok' ? 'callout-lime' : 'callout-error'}`}>
+                  <div className="callout-body">{aiTest.message}</div>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <label htmlFor="smodel">Model</label>
+            <ComboInput
+              id="smodel"
+              value={draft.summaryModel}
+              onChange={(v) => set('summaryModel', v)}
+              suggestions={SUMMARY_MODELS}
+            />
+            <div className="field-hint">Used for the study notes and for answering your questions in the Ask tab.</div>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="nlang">Write study notes in</label>
           <Select
@@ -324,8 +533,8 @@ export function SettingsModal({
           <span className="switch-text">
             <strong>AI study notes when a recording stops</strong>
             <span className="field-hint">
-              The default for new recordings. Each summary uses your OpenAI credits; turn this off to keep just the
-              transcript. You can switch it per recording, and write notes for any lecture later.
+              The default for new recordings. With OpenAI selected, summaries use your API credits. With Ollama
+              selected, they run locally. You can switch this per recording, and write notes for any lecture later.
             </span>
           </span>
         </label>
@@ -334,8 +543,8 @@ export function SettingsModal({
           <span className="switch-text">
             <strong>Compact long conversations automatically</strong>
             <span className="field-hint">
-              When older Ask messages no longer fit what’s sent with a question, summarise them first (one small extra
-              request) so TORU keeps their gist. Otherwise the Ask tab warns you and offers a Compact button.
+              When older Ask messages no longer fit what’s sent with a question, summarise them first so TORU keeps their
+              gist. The selected AI service handles compaction too.
             </span>
           </span>
         </label>

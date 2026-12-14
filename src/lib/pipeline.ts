@@ -4,9 +4,10 @@ import { encodeWav } from './audio';
 import { emit } from './events';
 import { errorMessage, sleep } from './format';
 import { notesLanguageRule, scriptHint, transcriptionLanguages } from './languages';
-import { chat, OpenAIError, transcribe } from './openai';
+import { chat, TranscriptionError, transcribe } from './openai';
+import { normalizeLocalEndpoint } from './localEndpoint';
 import * as store from './store';
-import type { Note, PendingChunk, Project } from './types';
+import type { Note, PendingChunk, Project, Settings } from './types';
 
 /**
  * How much of the previous lines the transcriber gets as context. Enough to keep
@@ -31,14 +32,22 @@ function keywordsOf(project: Project | undefined): string[] {
 }
 
 /**
- * Sends one second of silence with these settings, so Settings can say
- * straight away whether OpenAI accepts the model and language (costs a
- * fraction of a cent). Throws OpenAI's message if not.
+ * Sends one second of silence with these settings to check the selected
+ * transcription service and model.
  */
-export async function testTranscription(apiKey: string, model: string, language: string): Promise<void> {
+export async function testTranscription(
+  settings: Pick<
+    Settings,
+    'apiKey' | 'transcribeProvider' | 'localTranscribeUrl' | 'localTranscribeModel' | 'transcribeModel'
+  >,
+  language: string,
+): Promise<void> {
+  if (settings.transcribeProvider === 'local') normalizeLocalEndpoint(settings.localTranscribeUrl);
   await transcribe({
-    apiKey,
-    model,
+    apiKey: settings.apiKey,
+    provider: settings.transcribeProvider,
+    endpoint: settings.localTranscribeUrl,
+    model: settings.transcribeProvider === 'local' ? settings.localTranscribeModel : settings.transcribeModel,
     audio: encodeWav([new Int16Array(16_000)], 16_000, 16_000),
     languages: transcriptionLanguages(language),
     prompt: scriptHint(language),
@@ -57,7 +66,9 @@ async function transcribeChunk(chunk: PendingChunk, previousText: string): Promi
   const language = project?.language || settings.language || undefined;
   const text = await transcribe({
     apiKey: settings.apiKey,
-    model: settings.transcribeModel,
+    provider: settings.transcribeProvider,
+    endpoint: settings.localTranscribeUrl,
+    model: settings.transcribeProvider === 'local' ? settings.localTranscribeModel : settings.transcribeModel,
     audio: chunk.audio,
     languages: transcriptionLanguages(language),
     keywords: keywordsOf(project),
@@ -88,7 +99,7 @@ export async function transcribeWithRetry(
       return { ok: true, text: await transcribeChunk(chunk, previousText) };
     } catch (e) {
       const error = errorMessage(e);
-      const retryable = e instanceof OpenAIError && e.retryable;
+      const retryable = e instanceof TranscriptionError && e.retryable;
       await store.updateChunk(chunk.noteId, chunk.index, { attempts: chunk.attempts + attempt, lastError: error });
       if (!retryable || attempt >= maxAttempts) return { ok: false, error, fatal: !retryable };
       await sleep(attempt * 4000);
@@ -199,9 +210,12 @@ export async function generateSummary(noteId: string): Promise<void> {
 
   await store.updateNote(noteId, { status: 'summarizing', error: undefined });
   try {
+    const model = settings.aiProvider === 'ollama' ? settings.localAiModel : settings.summaryModel;
     const summary = await chat({
       apiKey: settings.apiKey,
-      model: settings.summaryModel,
+      provider: settings.aiProvider,
+      endpoint: settings.localAiUrl,
+      model,
       system: `${project?.summaryPrompt.trim() || settings.summaryPrompt.trim() || store.DEFAULT_SETTINGS.summaryPrompt}\n\nLanguage: ${notesLanguageRule(project?.notesLanguage || settings.notesLanguage)}`,
       user: userMessage(note, project, transcript),
     });
@@ -209,7 +223,7 @@ export async function generateSummary(noteId: string): Promise<void> {
       status: 'done',
       error: undefined,
       summary,
-      summaryModel: settings.summaryModel,
+      summaryModel: model,
       summaryAt: Date.now(),
     });
   } catch (e) {
