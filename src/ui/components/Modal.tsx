@@ -7,6 +7,7 @@ export function Modal(props: {
   onClose: () => void;
   footer?: ReactNode;
   width?: number;
+  className?: string;
   children: ReactNode;
 }) {
   const { onClose } = props;
@@ -32,7 +33,7 @@ export function Modal(props: {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={ref}
-        className="modal"
+        className={props.className ? `modal ${props.className}` : 'modal'}
         role="dialog"
         aria-modal="true"
         aria-label={props.title}

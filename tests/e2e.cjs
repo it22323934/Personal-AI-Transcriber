@@ -146,6 +146,10 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     check(found.length === 1 && found[0] === 'Entra ID Overview', `search finds the lecture (${JSON.stringify(found)})`);
     await shot(lib, '07-library-search');
     await lib.evaluate(() => [...document.querySelectorAll('.nav-item')].find((b) => b.textContent.includes('Settings')).click());
+    await sleep(250);
+    const settingsTabs = await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].map((tab) => tab.textContent.trim()));
+    const settingsWidth = await lib.$eval('.settings-modal', (el) => Math.round(el.getBoundingClientRect().width));
+    check(settingsTabs.length === 5 && settingsWidth > 800, `Settings has focused tabs and a wider layout (${settingsWidth}px)`);
     await shot(lib, '08-settings');
     await lib.keyboard.press('Escape');
     await lib.goto(`chrome-extension://${extId}/library.html#/note/n3`, { waitUntil: 'networkidle0' });
@@ -393,6 +397,8 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     // Settings shows storage use.
     await lib.evaluate(() => [...document.querySelectorAll('.nav-item')].find((b) => b.textContent.includes('Settings')).click());
     await sleep(600);
+    await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].find((b) => b.textContent === 'Appearance & data').click());
+    await sleep(250);
     const usageText = await lib.evaluate(() => [...document.querySelectorAll('.modal .callout')].map((c) => c.textContent).find((t) => t.includes('TORU is using')) || '');
     check(/TORU is using [0-9.]+ (B|KB|MB)/.test(usageText), `settings shows storage use (“${usageText.slice(0, 60)}…”)`);
     await lib.keyboard.press('Escape');
@@ -941,6 +947,7 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
 
     await lib.evaluate(() => [...document.querySelectorAll('.nav-item')].find((b) => b.textContent.includes('Settings')).click());
     await sleep(400);
+    await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].find((b) => b.textContent === 'Appearance & data').click());
     await lib.evaluate(() => [...document.querySelectorAll('.modal [role=radio]')].find((b) => b.textContent === 'Dark').click());
     await sleep(500);
     check((await lib.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await bgOf(lib)) === 'rgb(17, 17, 15)', 'choosing Dark overrides a light system theme');
@@ -950,7 +957,9 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     await sleep(400);
 
     // Model field suggestions (custom list, not the browser's).
+    await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].find((b) => b.textContent === 'Transcription').click());
     check((await lib.$eval('#tmodel', (e) => e.value)) === 'gpt-transcribe', 'Settings shows gpt-transcribe, not the old saved model');
+    await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].find((b) => b.textContent === 'AI services').click());
     await lib.click('#smodel', { count: 3 });
     await lib.keyboard.type('nano');
     await sleep(250);
@@ -1003,6 +1012,7 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
       'local Whisper test sends the configured model without an Authorization header',
     );
 
+    await lib.evaluate(() => [...document.querySelectorAll('.settings-tab')].find((b) => b.textContent === 'AI services').click());
     await lib.evaluate(() => [...document.querySelectorAll('.modal [role="radio"]')].find((b) => b.textContent === 'Local Ollama').click());
     await lib.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === 'Test local AI').click());
     await lib.waitForFunction(() => [...document.querySelectorAll('.modal .callout-lime')].some((e) => e.textContent.includes('Connected to Ollama')), { timeout: 10000 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { downloadFile } from '../../lib/export';
 import { errorMessage, formatBytes } from '../../lib/format';
 import { chatComplete, listModels } from '../../lib/openai';
@@ -42,6 +42,14 @@ const THEMES: { value: ThemePreference; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
+const SETTINGS_TABS = [
+  { id: 'transcription', label: 'Transcription' },
+  { id: 'ai', label: 'AI services' },
+  { id: 'study', label: 'Study notes & Ask' },
+  { id: 'recording', label: 'Recording' },
+  { id: 'general', label: 'Appearance & data' },
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number]['id'];
 
 export function SettingsModal({
   initial,
@@ -54,15 +62,34 @@ export function SettingsModal({
   onExportAll?: () => void;
 }) {
   const [draft, setDraft] = useState<Settings>(initial);
+  const [activeTab, setActiveTab] = useState<SettingsTab>('transcription');
   const [showKey, setShowKey] = useState(false);
   const [test, setTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [aiTest, setAiTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; message?: string }>({ state: 'idle' });
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const usage = useStorageUsage();
   const { confirm, element: confirmEl } = useConfirm();
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }));
+
+  function moveTabFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next =
+      event.key === 'ArrowRight'
+        ? (index + 1) % SETTINGS_TABS.length
+        : event.key === 'ArrowLeft'
+          ? (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? SETTINGS_TABS.length - 1
+              : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setActiveTab(SETTINGS_TABS[next].id);
+    tabRefs.current[next]?.focus();
+  }
 
   /** Checks the selected transcription service with one second of silence. */
   async function testTranscriptionService() {
@@ -198,7 +225,8 @@ export function SettingsModal({
       title="Settings"
       subtitle="Everything is stored locally in this Chrome profile."
       onClose={onClose}
-      width={600}
+      width={900}
+      className="settings-modal"
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose}>
@@ -210,6 +238,35 @@ export function SettingsModal({
         </>
       }
     >
+      <div className="settings-tabbar" role="tablist" aria-label="Settings sections">
+        {SETTINGS_TABS.map((tab, index) => (
+          <button
+            key={tab.id}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
+            id={`settings-tab-${tab.id}`}
+            className="settings-tab"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            aria-controls="settings-panel"
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => setActiveTab(tab.id)}
+            onKeyDown={(event) => moveTabFocus(event, index)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div
+        id="settings-panel"
+        className="settings-panel"
+        role="tabpanel"
+        aria-labelledby={`settings-tab-${activeTab}`}
+        tabIndex={0}
+      >
+      {activeTab === 'general' && <>
       <section className="modal-section">
         <h3>Appearance</h3>
         <div className="field">
@@ -234,7 +291,9 @@ export function SettingsModal({
           <div className="field-hint">System follows your Windows light or dark setting.</div>
         </div>
       </section>
+      </>}
 
+      {activeTab === 'ai' && <>
       <section className="modal-section">
         <h3>OpenAI</h3>
         <div className="field">
@@ -275,7 +334,9 @@ export function SettingsModal({
           </div>
         </div>
       </section>
+      </>}
 
+      {activeTab === 'transcription' && <>
       <section className="modal-section">
         <h3>Transcription</h3>
         <div className="field">
@@ -302,7 +363,7 @@ export function SettingsModal({
           <div className="field-hint">
             {draft.transcribeProvider === 'local'
               ? 'Uses a local Whisper-compatible transcription server such as Speaches. Audio goes to this server; choose the AI service below separately for summaries and Ask.'
-              : 'Audio chunks are sent to OpenAI using the API key above.'}
+              : 'Audio chunks are sent to OpenAI. Configure its API key in AI services.'}
           </div>
         </div>
         {draft.transcribeProvider === 'local' && (
@@ -383,18 +444,10 @@ export function SettingsModal({
           and keeps English terms in English. Languages marked “less accurate” work, but expect more mistakes. Projects
           can set their own.
         </div>
-        <label className="switch">
-          <input type="checkbox" checked={draft.autoSplit} onChange={(e) => set('autoSplit', e.target.checked)} />
-          <span className="switch-text">
-            <strong>New note per page</strong>
-            <span className="field-hint">
-              When the recorded tab moves to another page (e.g. “Complete and Continue”), finish the current note and
-              start a new one automatically.
-            </span>
-          </span>
-        </label>
       </section>
+      </>}
 
+      {activeTab === 'recording' && <>
       <section className="modal-section">
         <h3>While recording</h3>
         <div className="field">
@@ -423,7 +476,22 @@ export function SettingsModal({
           </div>
         </div>
       </section>
+      <section className="modal-section">
+        <h3>Automatic note splitting</h3>
+        <label className="switch">
+          <input type="checkbox" checked={draft.autoSplit} onChange={(e) => set('autoSplit', e.target.checked)} />
+          <span className="switch-text">
+            <strong>New note per page</strong>
+            <span className="field-hint">
+              When the recorded tab moves to another page (e.g. “Complete and Continue”), finish the current note and
+              start a new one automatically.
+            </span>
+          </span>
+        </label>
+      </section>
+      </>}
 
+      {activeTab === 'ai' && <>
       <section className="modal-section">
         <h3>Study notes and questions</h3>
         <div className="field">
@@ -512,6 +580,12 @@ export function SettingsModal({
             <div className="field-hint">Used for the study notes and for answering your questions in the Ask tab.</div>
           </div>
         )}
+      </section>
+      </>}
+
+      {activeTab === 'study' && <>
+      <section className="modal-section">
+        <h3>Study notes & Ask</h3>
         <div className="field">
           <label htmlFor="nlang">Write study notes in</label>
           <Select
@@ -570,7 +644,9 @@ export function SettingsModal({
           <div className="field-hint">Projects can override this with their own instructions.</div>
         </div>
       </section>
+      </>}
 
+      {activeTab === 'general' && <>
       <section className="modal-section">
         <h3>Your data</h3>
         <div className="field-hint" style={{ marginTop: -6 }}>
@@ -630,6 +706,8 @@ export function SettingsModal({
           />
         </div>
       </section>
+      </>}
+      </div>
     </Modal>
     {confirmEl}
     </>
