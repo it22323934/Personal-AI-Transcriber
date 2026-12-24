@@ -6,12 +6,13 @@
 //   folders: <Project>/00 Overview, <Project>/01 <Lecture>/Study notes, Transcript, …
 //   files:   <Project>/00 Overview, <Project>/01 <Lecture> (all chosen sections in one file)
 //   single:  <Project> (one document with every lecture)
+//   combined: one document with every lecture of every chosen project
 import { formatClock, formatDateLong, formatDuration, isoDay } from './format';
 import * as store from './store';
 import type { ChatMessage, Note, Project, Segment } from './types';
 
 export type ExportFormat = 'pdf' | 'md';
-export type ExportLayout = 'folders' | 'files' | 'single';
+export type ExportLayout = 'folders' | 'files' | 'single' | 'combined';
 export type ExportScope = { kind: 'all' } | { kind: 'project'; projectId: string } | { kind: 'note'; noteId: string };
 export type SectionKey = 'summary' | 'myNotes' | 'qa' | 'transcript';
 
@@ -44,6 +45,8 @@ export interface ExportData {
   scope: ExportScope;
   projects: ProjectBundle[];
   exportedAt: number;
+  /** Only some of the projects were picked, so it isn't "all projects". */
+  partial?: boolean;
 }
 
 export interface ContentsRow {
@@ -56,7 +59,7 @@ export interface ContentsRow {
 }
 
 export type Part =
-  | { kind: 'heading'; level: 2 | 3; text: string; newPage?: boolean }
+  | { kind: 'heading'; level: 1 | 2 | 3; text: string; newPage?: boolean }
   | { kind: 'meta'; text: string }
   /** Markdown body; `demote` pushes its headings down so they nest under ours. */
   | { kind: 'markdown'; text: string; demote: number }
@@ -107,6 +110,18 @@ export async function collectExport(scope: ExportScope): Promise<ExportData> {
     bundles.push({ project, lectures });
   }
   return { scope, projects: bundles, exportedAt: Date.now() };
+}
+
+/** Narrows an export to the picked projects. */
+export function pickProjects(data: ExportData, picked: (projectId: string) => boolean): ExportData {
+  const projects = data.projects.filter((p) => picked(p.project.id));
+  return { ...data, projects, partial: projects.length < data.projects.length };
+}
+
+/** The layout that applies: "combined" needs several projects, "single" several lectures. */
+export function layoutFor(scope: ExportScope, layout: ExportLayout): ExportLayout {
+  if (scope.kind === 'note') return layout === 'folders' ? 'folders' : 'files';
+  return scope.kind === 'project' && layout === 'combined' ? 'single' : layout;
 }
 
 // ------------------------------------------------------------------ names
@@ -184,6 +199,39 @@ function totalLength(lectures: Lecture[]): string {
   return ms ? formatDuration(ms) : '';
 }
 
+const lectureTally = (n: number) => `${n} lecture${n === 1 ? '' : 's'}`;
+
+interface NumberedLecture {
+  lecture: Lecture;
+  number: string;
+}
+
+function numberLectures(lectures: Lecture[]): NumberedLecture[] {
+  const width = Math.max(2, String(lectures.length).length);
+  return lectures.map((lecture, i) => ({ lecture, number: String(i + 1).padStart(width, '0') }));
+}
+
+/** A whole project as one run of parts: its contents, then every lecture on a new page. */
+function projectParts({ project, lectures }: ProjectBundle, sections: SectionKey[]): Part[] {
+  const numbered = numberLectures(lectures);
+  const parts: Part[] = [];
+  if (project.description) parts.push({ kind: 'markdown', text: project.description, demote: 0 });
+  parts.push({ kind: 'contents', rows: numbered.map(({ lecture, number }) => contentsRow(number, lecture, [])) });
+  for (const { lecture, number } of numbered) {
+    parts.push({ kind: 'heading', level: 2, text: `${number} · ${lecture.note.title}`, newPage: true });
+    parts.push({ kind: 'meta', text: lectureMeta(lecture.note, project) });
+    let any = false;
+    for (const key of sections) {
+      const body = sectionParts(lecture, key, 2);
+      if (!body) continue;
+      any = true;
+      parts.push({ kind: 'heading', level: 3, text: SECTION_NAMES[key] }, ...body);
+    }
+    if (!any) parts.push({ kind: 'empty', text: 'Nothing to export for this lecture with the chosen options.' });
+  }
+  return parts;
+}
+
 // --------------------------------------------------------------- planning
 
 export function planExport(data: ExportData, options: ExportOptions): ExportPlan {
@@ -194,8 +242,8 @@ export function planExport(data: ExportData, options: ExportOptions): ExportPlan
   const exported = `exported ${formatDateLong(data.exportedAt)}`;
   const lectureCount = data.projects.reduce((n, p) => n + p.lectures.length, 0);
   const noteScope = data.scope.kind === 'note';
-  // A single lecture has nothing to combine, so "one document" means "one file".
-  const layout: ExportLayout = noteScope && options.layout === 'single' ? 'files' : options.layout;
+  let layout = layoutFor(data.scope, options.layout);
+  if (layout === 'combined' && data.projects.length === 1) layout = 'single';
 
   const root =
     data.scope.kind === 'all'
@@ -204,33 +252,54 @@ export function planExport(data: ExportData, options: ExportOptions): ExportPlan
         ? [fileSafe(data.projects[0].project.name)]
         : [];
 
+  const projectNames = data.projects.map((p) => p.project.name);
+  const scopeName =
+    data.scope.kind === 'note'
+      ? (data.projects[0]?.lectures[0]?.note.title ?? 'lecture')
+      : data.scope.kind === 'project'
+        ? (projectNames[0] ?? 'project')
+        : !data.partial
+          ? 'all projects'
+          : projectNames.length <= 3
+            ? projectNames.join(' + ')
+            : `${projectNames.length} projects`;
+  const baseName = `${fileSafe(`TORU — ${scopeName}`, 105)} — ${day}`;
+
+  if (layout === 'combined' && data.projects.length) {
+    const parts: Part[] = [
+      { kind: 'heading', level: 2, text: 'Projects' },
+      ...data.projects.map(
+        ({ project, lectures }): Part => ({
+          kind: 'meta',
+          text: [project.name, lectureTally(lectures.length), totalLength(lectures)].filter(Boolean).join(' · '),
+        }),
+      ),
+    ];
+    for (const bundle of data.projects) {
+      parts.push({ kind: 'heading', level: 1, text: bundle.project.name, newPage: true }, ...projectParts(bundle, sections));
+    }
+    const length = totalLength(data.projects.flatMap((p) => p.lectures));
+    docs.push({
+      path: [baseName],
+      title: data.partial ? 'Selected projects' : 'All projects',
+      subtitle: [`${data.projects.length} projects`, lectureTally(lectureCount), length, exported].filter(Boolean).join(' · '),
+      parts,
+    });
+    return { docs, baseName, lectureCount };
+  }
+
   for (const { project, lectures } of data.projects) {
-    const width = Math.max(2, String(lectures.length).length);
-    const numbered = lectures.map((lecture, i) => ({ lecture, number: String(i + 1).padStart(width, '0') }));
+    const numbered = numberLectures(lectures);
 
     if (layout === 'single') {
       // One file per project: at the top of the zip ("all") or on its own.
       const dir = data.scope.kind === 'all' ? root : [];
-      const parts: Part[] = [];
-      if (project.description) parts.push({ kind: 'markdown', text: project.description, demote: 0 });
-      parts.push({ kind: 'contents', rows: numbered.map(({ lecture, number }) => contentsRow(number, lecture, [])) });
-      for (const { lecture, number } of numbered) {
-        parts.push({ kind: 'heading', level: 2, text: `${number} · ${lecture.note.title}`, newPage: true });
-        parts.push({ kind: 'meta', text: lectureMeta(lecture.note, project) });
-        let any = false;
-        for (const key of sections) {
-          const body = sectionParts(lecture, key, 2);
-          if (!body) continue;
-          any = true;
-          parts.push({ kind: 'heading', level: 3, text: SECTION_NAMES[key] }, ...body);
-        }
-        if (!any) parts.push({ kind: 'empty', text: 'Nothing to export for this lecture with the chosen options.' });
-      }
+      const parts = projectParts({ project, lectures }, sections);
       const length = totalLength(lectures);
       docs.push({
         path: [...dir, names.take(dir, fileSafe(project.name))],
         title: project.name,
-        subtitle: [`${lectures.length} lecture${lectures.length === 1 ? '' : 's'}`, length, exported].filter(Boolean).join(' · '),
+        subtitle: [lectureTally(lectures.length), length, exported].filter(Boolean).join(' · '),
         parts,
       });
       continue;
@@ -282,20 +351,14 @@ export function planExport(data: ExportData, options: ExportOptions): ExportPlan
       docs.push({
         path: [...folder, overviewName],
         title: project.name,
-        subtitle: [`${lectures.length} lecture${lectures.length === 1 ? '' : 's'}`, length, exported].filter(Boolean).join(' · '),
+        subtitle: [lectureTally(lectures.length), length, exported].filter(Boolean).join(' · '),
         parts,
       });
     }
     docs.push(...projectDocs);
   }
 
-  const scopeName =
-    data.scope.kind === 'all'
-      ? 'all projects'
-      : data.scope.kind === 'project'
-        ? (data.projects[0]?.project.name ?? 'project')
-        : (data.projects[0]?.lectures[0]?.note.title ?? 'lecture');
-  return { docs, baseName: fileSafe(`TORU — ${scopeName} — ${day}`, 120), lectureCount };
+  return { docs, baseName, lectureCount };
 }
 
 /** Plain-text rendering of a transcript line, shared by the writers. */

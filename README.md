@@ -102,16 +102,18 @@ The book icon in the panel opens the full-page library:
 
 ### Export as PDF or Markdown
 
-You can export one lecture (**⋯ → Export as PDF or .md…** on the note), a whole project (**Export…** on the project page), or everything (**Export all…** on the library home, or **Settings → Your data → Export notes…**).
+You can export one lecture (**⋯ → Export as PDF or .md…** on the note), a whole project (**Export…** on the project page), or several projects at once (**Export all…** on the library home, or **Settings → Your data → Export notes…**).
 
 In the export dialog you choose:
 
+- **Projects** (Export all only): every project is selected to start with; click one to leave it out, or use **Clear all** / **Select all**.
 - **Format:** **PDF** (typeset A4 pages: TORU heading, page numbers, timestamped transcripts) or **Markdown (.md)**.
 - **What to include:** Study notes, My notes, Questions & answers, Transcripts. Sections a lecture doesn't have are skipped, not written as empty files.
 - **How to arrange it:**
   - **Folder per lecture:** each lecture gets its own folder with separate files.
   - **File per lecture:** each lecture in one file.
-  - **One document:** every lecture of a project in one file, each starting on a new page. Good for printing or reading straight through.
+  - **One document:** every lecture of a project in one file, each starting on a new page. Good for printing or reading straight through. In **Export all** this is called **File per project**.
+  - **One combined file** (Export all only): all the chosen projects merged into a single PDF or .md, one project after another.
 
 The dialog previews the exact files it will write. Several files download as one `.zip`; a single file downloads on its own. A "folder per lecture" export of a project looks like this:
 
@@ -128,7 +130,7 @@ Entra ID/
 ```
 
 - **Ordering:** lectures are numbered oldest first, so they follow the course order.
-- **Everything export:** this adds a dated top folder (`TORU export 2026-12-11/`) with one folder per project.
+- **Export all:** unless it's one combined file, this adds a dated top folder (`TORU export 2026-12-11/`) with one folder per project.
 - **Markdown links:** the overview's links work in VS Code, Obsidian or on GitHub.
 - **Names:** file names are safe on Windows, macOS and Linux.
 - **PDF font:** PDFs use the Roboto font, which covers English, German and other Latin-script languages, plus Greek and Cyrillic. Text in Sinhala, Tamil, Hindi, Chinese and similar scripts can't be shown in PDFs. The dialog warns you; use Markdown for those lectures.

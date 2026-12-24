@@ -1797,6 +1797,17 @@ mark {
 .export-include .faint {
   font-variant-numeric: tabular-nums;
 }
+.export-projects {
+  max-height: 148px; /* long project lists scroll */
+  overflow: auto;
+}
+.export-projects .export-include {
+  max-width: 100%;
+}
+.export-layouts {
+  flex-wrap: wrap; /* four choices don't fit one row in the side panel */
+  border-radius: 18px;
+}
 .export-tree {
   display: grid;
   gap: 2px;

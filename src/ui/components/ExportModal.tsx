@@ -1,8 +1,10 @@
-// Export a lecture, a project or everything as PDF or Markdown, in tidy
+// Export a lecture, a project or a choice of projects as PDF or Markdown, in tidy
 // folders inside a .zip. Shows a live preview of the files it will write.
 import { useEffect, useMemo, useState } from 'react';
 import {
   collectExport,
+  layoutFor,
+  pickProjects,
   planExport,
   SECTION_ORDER,
   unsupportedScript,
@@ -38,6 +40,13 @@ const LAYOUTS: { value: ExportLayout; label: string; hint: string }[] = [
   { value: 'folders', label: 'Folder per lecture', hint: 'Study notes, transcript and the rest as separate files in each lecture’s folder.' },
   { value: 'files', label: 'File per lecture', hint: 'Everything about a lecture in one file, numbered in course order.' },
   { value: 'single', label: 'One document', hint: 'Every lecture in a single file per project — easy to print or read start to finish.' },
+];
+
+/** With several projects, "one document" could mean two things, so name both. */
+const PROJECTS_LAYOUTS: typeof LAYOUTS = [
+  ...LAYOUTS.slice(0, 2),
+  { value: 'single', label: 'File per project', hint: 'Every lecture of a project in one file, with a separate file for each project.' },
+  { value: 'combined', label: 'One combined file', hint: 'All the chosen projects together in a single file, one project after another.' },
 ];
 
 function loadPrefs(): ExportOptions {
@@ -90,7 +99,8 @@ function sectionCounts(data: ExportData): Record<SectionKey, number> {
 
 export function ExportModal(props: { scope: ExportScope; title: string; onClose: () => void }) {
   const { scope } = props;
-  const [data, setData] = useState<ExportData>();
+  const [collected, setCollected] = useState<ExportData>();
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set()); // projects left out
   const [options, setOptions] = useState<ExportOptions>(loadPrefs);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const busy = progress !== null;
@@ -99,7 +109,7 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
   useEffect(() => {
     let alive = true;
     collectExport(scope).then(
-      (d) => alive && setData(d),
+      (d) => alive && setCollected(d),
       (e) => toast(errorMessage(e), 'error'),
     );
     return () => {
@@ -107,6 +117,7 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
     };
   }, [scope]);
 
+  const data = useMemo(() => collected && pickProjects(collected, (id) => !skipped.has(id)), [collected, skipped]);
   const plan = useMemo(() => (data ? planExport(data, options) : undefined), [data, options]);
   const counts = useMemo(() => (data ? sectionCounts(data) : undefined), [data]);
   const missingScript = useMemo(() => (plan && options.format === 'pdf' ? unsupportedScript(plan.docs) : null), [plan, options.format]);
@@ -119,6 +130,13 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
       return next;
     });
   const toggle = (key: SectionKey) => update({ include: { ...options.include, [key]: !options.include[key] } });
+
+  const toggleProject = (id: string) =>
+    setSkipped((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   async function start() {
     if (!plan) return;
@@ -135,15 +153,18 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
 
   const nothingChosen = SECTION_ORDER.every((k) => !options.include[k]);
   const fileCount = plan?.docs.length ?? 0;
-  const layouts = noteScope ? LAYOUTS.filter((l) => l.value !== 'single') : LAYOUTS;
-  const layoutHint = layouts.find((l) => l.value === (noteScope && options.layout === 'single' ? 'files' : options.layout))?.hint;
+  const layouts = noteScope ? LAYOUTS.filter((l) => l.value !== 'single') : scope.kind === 'all' ? PROJECTS_LAYOUTS : LAYOUTS;
+  const layout = layoutFor(scope, options.layout);
+  const layoutHint = layouts.find((l) => l.value === layout)?.hint;
+  const choices = scope.kind === 'all' ? (collected?.projects ?? []) : [];
+  const allPicked = choices.every((p) => !skipped.has(p.project.id));
 
   return (
     <Modal
       title={`Export ${props.title}`}
       subtitle={
         scope.kind === 'all'
-          ? 'Every project, in its own folder.'
+          ? 'Choose the projects to download, separately or combined.'
           : scope.kind === 'project'
             ? 'All lectures in this project, numbered in course order.'
             : 'This lecture.'
@@ -173,6 +194,38 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
         </>
       }
     >
+      {choices.length > 0 && (
+        <div className="field">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="field-label">Projects</span>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSkipped(new Set(allPicked ? choices.map((p) => p.project.id) : []))}
+              disabled={busy}
+            >
+              {allPicked ? 'Clear all' : 'Select all'}
+            </button>
+          </div>
+          <div className="export-includes export-projects" role="group" aria-label="Projects">
+            {choices.map(({ project, lectures }) => (
+              <button
+                key={project.id}
+                className="chip export-include"
+                aria-pressed={!skipped.has(project.id)}
+                title={project.name}
+                onClick={() => toggleProject(project.id)}
+                disabled={busy}
+              >
+                {!skipped.has(project.id) && <IconCheck size={13} />}
+                <span className="truncate">{project.name}</span>
+                <span className="faint">{lectures.length}</span>
+              </button>
+            ))}
+          </div>
+          {!data?.projects.length && <div className="field-hint">Choose at least one project.</div>}
+        </div>
+      )}
+
       <div className="field">
         <span className="field-label">Format</span>
         <div className="seg" role="radiogroup" aria-label="Format" style={{ justifySelf: 'start' }}>
@@ -211,13 +264,13 @@ export function ExportModal(props: { scope: ExportScope; title: string; onClose:
 
       <div className="field">
         <span className="field-label">Arrange as</span>
-        <div className="seg" role="radiogroup" aria-label="Arrange as" style={{ justifySelf: 'start' }}>
+        <div className="seg export-layouts" role="radiogroup" aria-label="Arrange as" style={{ justifySelf: 'start' }}>
           {layouts.map((l) => (
             <button
               key={l.value}
               role="radio"
-              aria-checked={options.layout === l.value || (noteScope && options.layout === 'single' && l.value === 'files')}
-              aria-selected={options.layout === l.value || (noteScope && options.layout === 'single' && l.value === 'files')}
+              aria-checked={layout === l.value}
+              aria-selected={layout === l.value}
               onClick={() => update({ layout: l.value })}
               disabled={busy}
             >

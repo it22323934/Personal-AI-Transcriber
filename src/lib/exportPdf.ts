@@ -41,6 +41,7 @@ const STYLES: StyleDictionary = {
   eyebrow: { fontSize: 8, bold: true, color: ACCENT, characterSpacing: 1.2 },
   title: { fontSize: 22, bold: true, color: INK, lineHeight: 1.1, margin: [0, 4, 0, 4] },
   subtitle: { fontSize: 9.5, color: MUTED },
+  h1: { fontSize: 20, bold: true, color: INK, margin: [0, 0, 0, 8] },
   h2: { fontSize: 15, bold: true, color: INK, margin: [0, 16, 0, 6] },
   h3: { fontSize: 12.5, bold: true, color: INK, margin: [0, 12, 0, 4] },
   h4: { fontSize: 11, bold: true, color: INK, margin: [0, 9, 0, 3] },
@@ -123,7 +124,7 @@ function rule(space: number, color = RULE, width = 0.75): Content {
 function partContent(part: Part): Content[] {
   switch (part.kind) {
     case 'heading':
-      return [{ text: part.text, style: part.level === 2 ? 'h2' : 'h3', ...(part.newPage ? { pageBreak: 'before' as const } : {}) }];
+      return [{ text: part.text, style: `h${part.level}`, ...(part.newPage ? { pageBreak: 'before' as const } : {}) }];
     case 'meta':
       return [{ text: part.text, style: 'meta' }];
     case 'markdown':

@@ -124,7 +124,7 @@ export function Library() {
         liveNoteId={recording?.noteId}
         onNewProject={() => setModal({ kind: 'project' })}
         onSettings={() => setModal({ kind: 'settings' })}
-        onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'everything' })}
+        onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'projects' })}
       />
     );
   }
@@ -196,7 +196,7 @@ export function Library() {
         <SettingsModal
           initial={settings}
           onClose={() => setModal(null)}
-          onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'everything' })}
+          onExportAll={() => setModal({ kind: 'export', scope: { kind: 'all' }, title: 'projects' })}
         />
       )}
       {modal?.kind === 'export' && <ExportModal scope={modal.scope} title={modal.title} onClose={() => setModal(null)} />}

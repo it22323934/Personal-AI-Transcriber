@@ -330,7 +330,7 @@ export function SidePanel() {
       {modal === 'settings' && settings && (
         <SettingsModal initial={settings} onClose={() => setModal(null)} onExportAll={() => setModal('export')} />
       )}
-      {modal === 'export' && <ExportModal scope={{ kind: 'all' }} title="everything" onClose={() => setModal(null)} />}
+      {modal === 'export' && <ExportModal scope={{ kind: 'all' }} title="projects" onClose={() => setModal(null)} />}
       {modal === 'project' && (
         <ProjectModal onClose={() => setModal(null)} onSaved={(p) => chooseProject(p.id)} />
       )}

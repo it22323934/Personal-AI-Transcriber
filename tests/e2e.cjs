@@ -931,6 +931,38 @@ Microsoft Entra ID (formerly Azure Active Directory) is Azure’s cloud identity
     check(allNames.includes(`${rootName}/Entra ID/00 Overview.md`) && allNames.includes(`${rootName}/Azure Networking/01 Virtual Networks and Subnets.md`), 'with a folder per project and a file per lecture');
     check(strFromU8(entries[`${rootName}/Inbox/01 සිංහල පාඩම.md`] ?? new Uint8Array()).includes('ආයුබෝවන්'), 'Markdown keeps Sinhala text and names intact');
 
+    // Pick some projects and merge them into one file.
+    const exportAllDialog = async () => {
+      await clickByText(lib, '.page button', 'Export all');
+      await lib.waitForSelector('.modal .export-projects');
+    };
+    await exportAllDialog();
+    await clickByText(lib, '.export-projects button', 'Inbox');
+    await clickByText(lib, '.modal [role=radio]', 'One combined file');
+    await sleep(300);
+    check((await lib.$$('.export-tree-line')).length === 1, 'several projects can be combined into one file');
+    await shot(lib, '28-export-choose-projects');
+    file = await exportWith(lib, 'Markdown', 'One combined file');
+    const combined = fs.readFileSync(file, 'utf8');
+    check(file.endsWith('.md') && combined.includes('\n# Entra ID\n') && combined.includes('\n# Azure Networking\n'), `the combined file holds every chosen project (${path.basename(file)})`);
+    check(combined.includes('**[0:21]** Every organisation') && combined.includes('A VNet is a private') && !combined.includes('ආයුබෝවන්'), 'with their lectures, and without the project left out');
+    await exportAllDialog();
+    await clickByText(lib, '.export-projects button', 'Inbox');
+    file = await exportWith(lib, 'PDF', 'One combined file');
+    check(file.endsWith('.pdf') && fs.readFileSync(file).subarray(0, 5).toString() === '%PDF-', 'projects combine into one PDF too');
+    fs.copyFileSync(file, path.join(OUT, '29-export-combined.pdf'));
+    await exportAllDialog();
+    await clickByText(lib, '.modal button', 'Clear all');
+    await sleep(200);
+    check(await lib.evaluate(() => [...document.querySelectorAll('.modal-foot button')].at(-1).disabled), 'with no project chosen there’s nothing to export');
+    await lib.setViewport({ width: 400, height: 900, deviceScaleFactor: 1 });
+    await clickByText(lib, '.modal button', 'Select all');
+    await sleep(200);
+    check(await lib.evaluate(() => { const m = document.querySelector('.export-layouts'); return m.getBoundingClientRect().right <= innerWidth; }), 'the export choices fit a narrow side panel');
+    await shot(lib, '30-export-narrow');
+    await lib.setViewport({ width: 1280, height: 860, deviceScaleFactor: 1 });
+    await clickByText(lib, '.modal-foot button', 'Cancel');
+
     // ------------------------------------------------------ light / dark
     const bgOf = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await lib.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
